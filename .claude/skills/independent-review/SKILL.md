@@ -28,7 +28,7 @@ are pushed, not posted; step 8 reports them once pushed.
 
 By path, read before the diff:
 
-- The owner's `reviewing.md` (`~/.claude/rules/reviewing.md`, from dotai),
+- The owner's `reviewing.md` (`$CLAUDE_CONFIG_DIR/rules/reviewing.md`, or `~/.claude/rules/reviewing.md` when that is unset; from dotai),
   by path, since reviewer agents may not get user rules. It decides what to
   flag; this skill's severity scale and posting format (steps 6 and 7) win
   where the two differ.

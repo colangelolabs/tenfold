@@ -1,5 +1,7 @@
 # Local secrets
 .env
+.env.local
+.env.*.local
 
 # Windows download metadata
 *:Zone.Identifier
@@ -9,3 +11,4 @@ node_modules/
 
 # Build output
 dist/
+*.tsbuildinfo

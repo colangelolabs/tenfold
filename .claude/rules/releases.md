@@ -6,8 +6,8 @@ description: Versioning, the pull request titles that drive it, when to cut a re
 
 Releases are automated by release-please
 (`.github/workflows/release-please.yml`). `version.txt` at the root is the
-single source of the version; `package.json` carries no `version` field and
-nothing else states it.
+single source of the version; `package.json` carries no `version` field;
+`.release-please-manifest.json` is release-please's copy and is not edited by hand.
 
 ## What drives the version
 
@@ -20,7 +20,8 @@ on `main`, and its prefix decides the bump and the changelog entry:
 | `feat:` | a new thing the game does | minor | minor | Features |
 | `fix:` | the game behaved wrongly and now behaves rightly | patch | patch | Bug Fixes |
 | `feat!:` / `fix!:` / `BREAKING CHANGE:` footer | a break: something players or the owner relied on no longer works as it did | minor | **major** | Breaking Changes |
-| `chore:`, `docs:`, `ci:`, `refactor:`, `test:`, `perf:` | no change to what the game does | none | none (`perf:` lists) | hidden |
+| `perf:` | the game got faster | patch | patch | Performance Improvements |
+| `chore:`, `docs:`, `ci:`, `refactor:`, `test:` | no change to what the game does | none | none | hidden |
 
 Breaking changes bump minor until 1.0.0 (`bump-minor-pre-major: true` in
 `release-please-config.json`). A break is stated in a `BREAKING CHANGE:`
