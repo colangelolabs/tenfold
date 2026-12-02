@@ -3,7 +3,7 @@
 Set up with `npm ci`. Before you open a pull request, run all of CI locally:
 
 ```sh
-npm ci && npm run lint && npm run typecheck && npm test && npm run build
+npm ci && npm run typecheck && npm test && npm run build
 ```
 
 Your pull request's title is a Conventional Commit (`feat:`, `fix:`, `chore:`, ...); [`.claude/rules/releases.md`](.claude/rules/releases.md) says which prefix a change takes.

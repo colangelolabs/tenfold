@@ -1,6 +1,6 @@
 # Automated versioning and changelog. Parses Conventional Commit titles of
 # squash-merged PRs, maintains a release PR that accumulates CHANGELOG.md and
-# the version bump (version.txt, the single source of the version), and on
+# the version bump (version.txt), and on
 # merge of that PR tags vX.Y.Z and creates the GitHub Release. The repository
 # setting "Allow GitHub Actions to create and approve pull requests" must be on.
 name: release-please

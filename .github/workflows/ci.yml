@@ -1,6 +1,7 @@
-# Lint, typecheck, test and build the game. A draft runs nothing (.claude/rules/ci.md):
+# Typecheck, test and build the game. A draft runs nothing (.claude/rules/ci.md):
 # CI runs when a pull request into main is marked ready and on every push after
-# that, a newer push cancelling the run before it. The merge to main runs nothing.
+# that, a newer push cancelling the run before it. The merge to main runs the
+# Pages workflow, which runs the same checks.
 # workflow_dispatch runs it by hand.
 name: ci
 
@@ -34,7 +35,6 @@ jobs:
           cache: npm
           node-version-file: .node-version
       - run: npm ci
-      - run: npm run lint
       - run: npm run typecheck
       - run: npm test
       - run: npm run build

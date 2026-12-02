@@ -5,9 +5,10 @@ description: Versioning, the pull request titles that drive it, when to cut a re
 # Releases and Versioning
 
 Releases are automated by release-please
-(`.github/workflows/release-please.yml`). `version.txt` at the root is the
-single source of the version; `package.json` carries no `version` field;
-`.release-please-manifest.json` is release-please's copy and is not edited by hand.
+(`.github/workflows/release-please.yml`). `version.txt` at the root holds the
+version, and `package.json` carries no `version` field.
+`.release-please-manifest.json` is release-please's own record of the released
+version and is never edited by hand.
 
 ## What drives the version
 

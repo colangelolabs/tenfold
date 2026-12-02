@@ -7,17 +7,17 @@
 import { CONFIG } from '../config';
 import {
   type Cell,
-  cloneBoard,
-  collapse,
   type Dir,
-  DIRS,
-  finishSwipe,
   type GameState,
   type Grid,
-  inBounds,
-  multiplierFor,
   type SwipeResult,
   type Wave,
+  cloneBoard,
+  collapse,
+  DIRS,
+  finishSwipe,
+  inBounds,
+  multiplierFor,
 } from './board';
 
 /** True when the tile can be split: two digits and not a multiple of ten. */

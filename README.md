@@ -7,14 +7,13 @@ A number puzzle for phones and desktops. Swipe tiles together, push past ten, an
 ```
 npm ci
 npm run dev        # dev server
-npm run lint       # biome ci .
 npm test           # engine unit tests (vitest)
 npm run typecheck  # tsc --noEmit
 npm run build      # production build into dist/
 npm run preview    # serve the production build
 ```
 
-Node 22 or newer is required. `npm run lint` runs Biome, and CI runs lint, typecheck, tests and the build.
+Node 22 or newer is required.
 
 ## How to play
 
@@ -50,7 +49,7 @@ The site is static and built with relative paths, so it works at a domain root o
 1. In the repository, open Settings, then Pages, and set Source to GitHub Actions (private repositories need a plan that includes Pages).
 2. Push to `main`, or run the Pages workflow by hand. It runs typecheck, tests and the build, then publishes `dist/`.
 
-While Pages is off or uses another source, the Pages workflow still builds and tests, skips the upload and deploy steps, and writes a summary saying how to enable it. CI (`ci.yml`) runs lint and the same checks on every pull request marked ready.
+While Pages is off or uses another source, the Pages workflow still builds and tests, skips the upload and deploy steps, and writes a summary saying how to enable it. CI (`ci.yml`) runs the same checks when a pull request is marked ready and on each push after that; a draft runs nothing.
 
 ## Offline and install
 

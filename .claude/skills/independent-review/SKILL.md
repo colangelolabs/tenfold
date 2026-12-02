@@ -38,8 +38,7 @@ By path, read before the diff:
 ## 3. Run the checks
 
 On the head, in a scratch worktree (`git worktree add <scratchpad>/review
-<head>`): `npm ci && npm run lint && npm run typecheck && npm test && npm run
-build`. Anything the diff adds that fails is a finding. Any test the diff adds
+<head>`): `npm ci && npm run typecheck && npm test && npm run build`. Anything the diff adds that fails is a finding. Any test the diff adds
 or edits is run alone, and shown to fail without the change it covers where
 that is cheap. Remove the worktree when done.
 

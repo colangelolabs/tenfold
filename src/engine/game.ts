@@ -1,6 +1,6 @@
 /** Entry points of the engine: start a game, swipe, preview the next spawn. */
 import { CONFIG, targetFor } from '../config';
-import { type Dir, drawSpawn, type GameState, type Mode, type SwipeResult } from './board';
+import { type Dir, type GameState, type Mode, type SwipeResult, drawSpawn } from './board';
 import { swipeCarry } from './carry';
 import { findRuns, hasLegalSplit, swipeSplit } from './split';
 

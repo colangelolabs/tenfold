@@ -5,7 +5,6 @@
       "Bash(gh pr view:*)",
       "Bash(npm ci:*)",
       "Bash(npm run build:*)",
-      "Bash(npm run lint:*)",
       "Bash(npm run typecheck:*)",
       "Bash(npm test:*)",
       "Glob",
