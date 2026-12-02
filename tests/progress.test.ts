@@ -24,6 +24,16 @@ describe('parseProgress', () => {
     expect(parseProgress(text)).toEqual({ solved: 2, best: { '46/..': 3 }, daily: { '2026-12-02': 7 } });
   });
 
+  it('keeps the valid entries of a record that holds an invalid one or more than the cap', () => {
+    const one = parseProgress(JSON.stringify({ solved: 3, best: { '46/..': 3, bad: 2 }, daily: { '2026-12-01': 5, '2026-12-02': 'x' } }));
+    expect(one).toEqual({ solved: 3, best: { '46/..': 3 }, daily: { '2026-12-01': 5 } });
+    const best = Object.fromEntries(Array.from({ length: 1200 }, (_, i) => [(i + 1024).toString(2).replace(/0/g, '.').replace(/1/g, '5'), 1]));
+    const read = parseProgress(JSON.stringify({ solved: 7, best, daily: { '2026-12-02': 4 } }));
+    expect(read.solved).toBe(7);
+    expect(Object.keys(read.best)).toHaveLength(1000);
+    expect(read.daily).toEqual({ '2026-12-02': 4 });
+  });
+
   it('refuses text that is far too large', () => {
     expect(parseProgress(' '.repeat(300_000))).toEqual(EMPTY_PROGRESS);
   });
@@ -45,6 +55,19 @@ describe('unlocking and records', () => {
     expect(replayed.best).toEqual({ a: 6, b: 4 });
     expect(recordSolve(replayed, 5, 'a', 9).best.a).toBe(6);
     expect(recordDaily(recordDaily(EMPTY_PROGRESS, '2026-12-02', 5), '2026-12-02', 7).daily).toEqual({ '2026-12-02': 5 });
+  });
+
+  it('keeps solved and the level bests when the 1,001st daily is recorded, dropping the oldest date', () => {
+    let progress = recordSolve(EMPTY_PROGRESS, 12, '46/..', 3);
+    const date = (i: number) => new Date(Date.UTC(2020, 0, 1 + i)).toISOString().slice(0, 10);
+    for (let i = 0; i < 1001; i++) progress = recordDaily(progress, date(i), 5);
+    expect(Object.keys(progress.daily)).toHaveLength(1000);
+    expect(progress.daily[date(0)]).toBeUndefined();
+    expect(progress.daily[date(1000)]).toBe(5);
+    const read = parseProgress(JSON.stringify(progress));
+    expect(read).toEqual(progress);
+    expect(read.solved).toBe(12);
+    expect(read.best).toEqual({ '46/..': 3 });
   });
 });
 

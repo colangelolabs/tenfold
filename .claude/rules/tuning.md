@@ -8,7 +8,9 @@ touching input or rendering.
 - **Level generation** has two modules under `scripts/levels/`: the generator
   parameters (seed, level counts, size and tile bands, first stone level,
   tutorial boards, hints) in `params.ts`, and the difficulty ordering in
-  `difficulty.ts`.
+  `difficulty.ts`. The levels without stones and the levels with stones are
+  each sorted by difficulty on their own: the score falls at the first stone
+  level, which starts again from small boards.
 - **Presentation tuning** (swipe thresholds, animation time, audio) lives in
   `src/config.ts`.
 - **Input and rendering** (`src/input.ts`, `src/render.ts`, `src/main.ts`) hold

@@ -171,6 +171,7 @@ class Search {
   /** States expanded so far. */
   expanded = 0;
   private goal = -1;
+  private outOfBudget = false;
   private pushed = 0;
   private readonly greedy: boolean;
   private readonly budget: number;
@@ -201,8 +202,9 @@ class Search {
     this.open.push(this.greedy ? (this.bound[id] * 32 + stones) * 2 ** 26 - this.pushed++ : (depth + this.bound[id]) * 1024 - depth, id);
   }
 
-  /** Expands up to `states` more states. */
+  /** Expands up to `states` more states; once the budget is spent it keeps answering `budget`. */
   step(states: number): Progress {
+    if (this.outOfBudget) return 'budget';
     for (let done = 0; done < states; done++) {
       if (this.open.size === 0) {
         for (const key of this.ids.keys()) this.dead.add(key);
@@ -216,7 +218,10 @@ class Search {
         this.goal = id;
         return 'found';
       }
-      if (this.expanded >= this.budget) return 'budget';
+      if (this.expanded >= this.budget) {
+        this.outOfBudget = true;
+        return 'budget';
+      }
       this.expanded++;
       const depth = this.depth[id] + 1;
       for (const step of stepsFrom(board).reverse()) {
@@ -281,8 +286,8 @@ export interface StuckSearch {
  * and can be shared between searches of one level. `unknown` means the budget
  * ran out, which is not a loss.
  */
-export function startStuckSearch(board: Board, dead: Set<string> = new Set()): StuckSearch {
-  const search = new Search(board, true, RULES.searchBudget, dead);
+export function startStuckSearch(board: Board, dead: Set<string> = new Set(), budget: number = RULES.searchBudget): StuckSearch {
+  const search = new Search(board, true, budget, dead);
   const verdicts = { found: 'alive', exhausted: 'dead', budget: 'unknown', pending: 'pending' } as const;
   return {
     step: (states) => verdicts[search.step(states)],

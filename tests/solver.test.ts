@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { applyOutcome, outcomeOf } from '../src/engine/swipe.ts';
 import { isCleared } from '../src/engine/board.ts';
-import { lowerBound, solve, startStuckSearch } from '../src/engine/solver.ts';
-import { board } from './helpers.ts';
+import { checkStuck, lowerBound, solve, startStuckSearch } from '../src/engine/solver.ts';
+import { createRng } from '../scripts/levels/rng.ts';
+import { board, plainPar } from './helpers.ts';
 
 describe('solve', () => {
   it('finds the shortest solution and plays it out', () => {
@@ -94,5 +95,55 @@ describe('stuck search', () => {
     const again = startStuckSearch(board('5.#.5'), dead);
     expect(again.step(Number.MAX_SAFE_INTEGER)).toBe('dead');
     expect(again.expanded).toBe(0);
+  });
+
+  it('keeps answering unknown once the budget is spent', () => {
+    const run = startStuckSearch(board('5...5', '.....', '..##.', '.....', '.....'), new Set(), 3);
+    let result = run.step(1000);
+    expect(result).toBe('unknown');
+    for (let i = 0; i < 3; i++) {
+      result = run.step(1000);
+      expect(result).toBe('unknown');
+    }
+  });
+});
+
+describe('stuck check against a plain search', () => {
+  const DRAWS = 300;
+  const MIN_EACH = 30;
+
+  /** A seeded board of up to 3 by 4: pairs of tiles that make ten, a stray tile now and then, and up to 3 stones. */
+  const randomBoard = (rng: ReturnType<typeof createRng>) => {
+    const rows = rng.int(1, 3);
+    const cols = rng.int(2, 4);
+    const cells = Array.from({ length: rows * cols }, () => '.');
+    const put = (symbol: string) => {
+      cells[rng.int(0, cells.length - 1)] = symbol;
+    };
+    for (let pairs = rng.int(1, 3); pairs > 0; pairs--) {
+      const digit = rng.int(1, 9);
+      put(String(digit));
+      put(String(10 - digit));
+    }
+    if (rng.int(0, 3) === 0) put(String(rng.int(1, 9)));
+    for (let stones = rng.int(0, 3); stones > 0; stones--) put('#');
+    return board(...Array.from({ length: rows }, (_, row) => cells.slice(row * cols, (row + 1) * cols).join('')));
+  };
+
+  it('is never dead where a play clears the board and never alive where none does', () => {
+    const rng = createRng(2024);
+    let alive = 0;
+    let dead = 0;
+    for (let draw = 0; draw < DRAWS; draw++) {
+      const start = randomBoard(rng);
+      const par = plainPar(start, 50_000);
+      const verdict = checkStuck(start);
+      if (par === 'capped' || verdict === 'unknown') continue;
+      if (par === null) dead++;
+      else alive++;
+      expect(verdict, start.cells.join(',')).toBe(par === null ? 'dead' : 'alive');
+    }
+    expect(alive).toBeGreaterThanOrEqual(MIN_EACH);
+    expect(dead).toBeGreaterThanOrEqual(MIN_EACH);
   });
 });

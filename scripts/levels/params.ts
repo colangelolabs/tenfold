@@ -70,7 +70,7 @@ export const PARAMS: Params = {
     { count: 8, sizes: [[4, 5], [5, 4]], tiles: [7, 9], stones: [0, 0], minPar: 6 },
     { count: 9, sizes: [[5, 5]], tiles: [7, 10], stones: [0, 0], minPar: 6 },
   ],
-  /** Boards with stones from `firstStoneLevel` on; they start easier than the free boards end. */
+  /** Boards with stones from `firstStoneLevel` on; difficulty starts again from small boards there and rises to the last level. */
   stoned: [
     { count: 3, sizes: [[3, 3]], tiles: [4, 5], stones: [1, 1], minPar: 3 },
     { count: 7, sizes: [[3, 3], [3, 4], [4, 3]], tiles: [4, 6], stones: [1, 2], minPar: 3 },

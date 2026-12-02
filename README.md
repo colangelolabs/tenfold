@@ -34,7 +34,7 @@ Nothing is random: every legal swipe counts one swipe.
 
 **Undo, restart and stuck.** Undo takes back one swipe at a time, back to the start, and Restart begins the level again; both are always available. When no run of swipes can clear the board any more, the game says so and offers Undo or Retry. A board the search cannot settle within its limit is never called stuck.
 
-**Levels.** Levels 1 to 3 teach a clear, a merge and a slide, with an arrow on the board showing the next swipe of a shortest solution. After that the boards grow from 3 by 3 with few tiles toward 5 by 5, and stones appear from level 41. A level opens once the one before it is solved, and the level select shows your stars.
+**Levels.** Levels 1 to 3 teach a clear, a merge and a slide, with an arrow on the board showing the next swipe of a shortest solution. After that the boards grow from 3 by 3 with few tiles toward 5 by 5, and difficulty rises through level 40. Level 41 introduces stones and starts again from small boards, rising to level 100. A level opens once the one before it is solved, and the level select shows your stars.
 
 **Daily.** The Daily button opens the level of the UTC date, the same for everyone. Once solved it offers Share, which uses the native share sheet and falls back to the clipboard.
 

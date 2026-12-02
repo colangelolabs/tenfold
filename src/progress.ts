@@ -19,12 +19,15 @@ const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
 const isCount = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 1 && (value as number) <= MAX_COUNT;
 
-/** Keeps the entries whose key matches and whose value is a swipe count. */
+/** The entries with the greatest MAX_ENTRIES keys: for dates (YYYY-MM-DD) the newest. */
+function newest(entries: [string, number][]): Record<string, number> {
+  return Object.fromEntries(entries.length > MAX_ENTRIES ? entries.sort(([a], [b]) => (a < b ? -1 : 1)).slice(-MAX_ENTRIES) : entries);
+}
+
+/** Keeps the valid entries (key matches, value is a swipe count) up to the cap; null when not a record. */
 function counts(value: unknown, keyShape: RegExp): Record<string, number> | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
-  const entries = Object.entries(value);
-  if (entries.length > MAX_ENTRIES) return null;
-  return Object.fromEntries(entries.filter(([key, swipes]) => keyShape.test(key) && isCount(swipes)));
+  return newest(Object.entries(value).filter((entry): entry is [string, number] => keyShape.test(entry[0]) && isCount(entry[1])));
 }
 
 /** Reads saved progress; anything unreadable or the wrong shape gives none. Never throws. */
@@ -59,7 +62,8 @@ export const recordSolve = (progress: Progress, number: number, key: string, swi
   best: fewer(progress.best, key, swipes),
 });
 
+/** Records a solved daily, keeping only the newest MAX_ENTRIES dates. */
 export const recordDaily = (progress: Progress, date: string, swipes: number): Progress => ({
   ...progress,
-  daily: fewer(progress.daily, date, swipes),
+  daily: newest(Object.entries(fewer(progress.daily, date, swipes))),
 });
