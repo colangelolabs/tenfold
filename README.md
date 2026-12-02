@@ -36,7 +36,7 @@ You start with 30 swipes on a 5x5 board. A valid swipe costs one swipe; every po
 
 ## Tuning
 
-Every number lives in `src/config.ts`: board size, starting swipes, refunds, digit and value ranges, the target curve (`targetFor`), scoring constants, the wave cap, animation timing and the tone pitch.
+Every tuning value lives in `src/config.ts`: board size, starting swipes, refunds, digit and value ranges, the target curve (`targetFor`), scoring constants, swipe thresholds, the wave cap, animation timing and the tone pitch.
 
 ## Layout
 
@@ -53,4 +53,4 @@ While Pages is off or uses another source, the Pages workflow still builds and t
 
 ## Offline and install
 
-The production build writes `sw.js`, which precaches the bundle and serves it cache-first, so the game loads without a network after the first visit. Each build gets a new cache name and removes the old one. Browsers that support it offer to install the app from the manifest in `public/`; the icons are regenerated with `python3 scripts/make-icons.py`.
+The production build writes `sw.js`, which precaches the bundle and serves it cache-first, so the game loads without a network after the first visit. Each change to the app or its public files gets a new cache name and removes the old one. Browsers that support it offer to install the app from the manifest in `public/`; the icons are regenerated with `python3 scripts/make-icons.py`.

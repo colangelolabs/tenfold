@@ -2,6 +2,7 @@
  * Pointer (touch and mouse) and keyboard input, reduced to swipes of
  * {row, col, dir}. One pointer code path serves both devices.
  */
+import { CONFIG } from './config';
 import type { Dir } from './engine/board';
 
 export interface InputHandlers {
@@ -24,10 +25,6 @@ const MOVES: Readonly<Record<Dir, readonly [number, number]>> = {
   left: [0, -1],
   right: [0, 1],
 };
-
-/** A swipe fires once the pointer travels this fraction of a cell. */
-const SWIPE_FRACTION = 0.3;
-const MIN_SWIPE_PX = 12;
 
 export function attachInput(
   board: HTMLElement,
@@ -61,7 +58,10 @@ export function attachInput(
     if (!drag || drag.fired || event.pointerId !== drag.id) return;
     const dx = event.clientX - drag.x;
     const dy = event.clientY - drag.y;
-    const threshold = Math.max(MIN_SWIPE_PX, (grid.getBoundingClientRect().width / size) * SWIPE_FRACTION);
+    const threshold = Math.max(
+      CONFIG.input.minSwipePx,
+      (grid.getBoundingClientRect().width / size) * CONFIG.input.swipeFraction,
+    );
     if (Math.max(Math.abs(dx), Math.abs(dy)) < threshold) return;
     drag.fired = true;
     const dir: Dir =

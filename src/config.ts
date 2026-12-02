@@ -25,6 +25,12 @@ export const CONFIG = {
     every: 250,
     max: 150,
   },
+  input: {
+    /** A swipe fires once the pointer travels this fraction of a cell. */
+    swipeFraction: 0.3,
+    /** Smallest swipe distance, in CSS pixels. */
+    minSwipePx: 12,
+  },
   /** Safety cap on resolution waves within one swipe. */
   maxWaves: 64,
   /** Animation time per resolution wave. */
