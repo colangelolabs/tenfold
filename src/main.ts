@@ -69,7 +69,7 @@ const els = {
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const view = new BoardView(els.grid, CONFIG.boardSize);
 const input = attachInput(els.board, els.grid, CONFIG.boardSize, {
-  enabled: () => !els.game.hidden && els.end.hidden,
+  enabled: () => !els.game.hidden && els.end.hidden === true,
   onSwipe: (row, col, dir) => void handleSwipe(row, col, dir),
   onCursor: (row, col) => view.setCursor(row, col),
 });
