@@ -20,6 +20,20 @@ describe('startSolve', () => {
   });
 });
 
+describe('startSolve with a shared dead set', () => {
+  it('answers unsolvable at once for a board a stuck search proved dead', () => {
+    const dead = new Set<string>();
+    expect(checkStuck(board('5.#.5'), dead)).toBe('dead');
+    expect(startSolve(board('5.#.5'), undefined, dead).step(Number.MAX_SAFE_INTEGER)).toEqual({ status: 'unsolvable', effort: 0 });
+  });
+
+  it('still solves a live board with a dead set in hand', () => {
+    const dead = new Set<string>();
+    checkStuck(board('5.#.5'), dead);
+    expect(startSolve(board('4..6'), undefined, dead).step(Number.MAX_SAFE_INTEGER)).toMatchObject({ status: 'solved' });
+  });
+});
+
 describe('solve', () => {
   it('finds the shortest solution and plays it out', () => {
     const start = board('2..3', '..5.');

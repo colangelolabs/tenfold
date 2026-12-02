@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { dailyStreak } from '../src/engine/daily.ts';
 import { EMPTY_PROGRESS, levelState, nextLevel, parseProgress, parseProgressV1, type Progress, recordDaily, recordSolve } from '../src/progress.ts';
 import { resultText } from '../src/share.ts';
 import { clockText, outcomeText, starsText } from '../src/text.ts';
@@ -134,6 +135,15 @@ describe('records', () => {
     expect(read).toEqual(progress);
     expect(read.solved).toEqual([12]);
     expect(read.best).toEqual({ '46/..': 3 });
+  });
+});
+
+describe('the daily streak', () => {
+  it('counts up to the 1,000 dates a save keeps', () => {
+    const start = Date.UTC(2023, 0, 1);
+    const dates = Array.from({ length: 1200 }, (_, i) => new Date(start + i * 86_400_000).toISOString().slice(0, 10));
+    const saved = dates.reduce((progress, date) => recordDaily(progress, date, 3, 3), EMPTY_PROGRESS);
+    expect(dailyStreak(Object.keys(saved.daily), dates[1199])).toBe(1000);
   });
 });
 

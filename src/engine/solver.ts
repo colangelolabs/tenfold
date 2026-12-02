@@ -266,8 +266,9 @@ export interface SolveRun {
   step(states: number): Solution | 'pending';
 }
 
-export function startSolve(board: Board, budget: number = RULES.searchBudget): SolveRun {
-  const search = new Search(board, false, budget, new Set());
+/** `dead` can be shared with the stuck searches of one level: a board known dead is answered `unsolvable` at once. */
+export function startSolve(board: Board, budget: number = RULES.searchBudget, dead: Set<string> = new Set()): SolveRun {
+  const search = new Search(board, false, budget, dead);
   return {
     step(states) {
       const progress = search.step(states);

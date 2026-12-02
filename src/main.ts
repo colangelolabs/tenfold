@@ -388,7 +388,7 @@ async function showHint(): Promise<void> {
   if (!current || busy || dialog || current.level.tutorial || isWon(current.state)) return;
   const token = epoch;
   const request = ++hintRequest;
-  const run = startSolve(current.state.board);
+  const run = startSolve(current.state.board, undefined, current.dead);
   for (;;) {
     const result = run.step(CONFIG.hintSliceStates);
     if (result !== 'pending') {
