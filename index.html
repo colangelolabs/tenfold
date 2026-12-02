@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Tenfold</title>
-    <meta name="description" content="Tenfold, a number puzzle: swipe tiles together, carry past ten and chain the waves." />
+    <meta name="description" content="Tenfold, a number puzzle: swipe tiles together until every pair makes ten, across 100 levels and a daily." />
     <meta name="theme-color" content="#14213d" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
@@ -12,71 +12,62 @@
   </head>
   <body>
     <main id="app">
-      <section id="menu" class="screen">
+      <section id="levels" class="screen">
         <h1>Tenfold</h1>
-        <p class="tagline">Swipe numbers together, push past ten, chain the waves.</p>
-
-        <div class="group" role="group" aria-label="Mode">
-          <button type="button" class="choice" data-mode="carry" aria-pressed="true">Carry</button>
-          <button type="button" class="choice" data-mode="split" aria-pressed="false">Split</button>
-        </div>
-        <p id="mode-help" class="help"></p>
-
-        <div class="group" role="group" aria-label="Seed">
-          <button type="button" class="choice" data-kind="daily" aria-pressed="true">Daily</button>
-          <button type="button" class="choice" data-kind="free" aria-pressed="false">Free play</button>
-        </div>
-        <p id="kind-help" class="help"></p>
-
-        <button id="play" type="button" class="primary">Play</button>
+        <p class="tagline">Swipe tiles together until every pair makes ten.</p>
+        <button id="daily" type="button" class="primary"></button>
+        <div id="level-grid" class="level-grid" role="group" aria-label="Levels"></div>
       </section>
 
       <section id="game" class="screen" hidden>
         <header class="topbar">
-          <button id="back" type="button" class="small">Menu</button>
+          <button id="back" type="button" class="small">Levels</button>
           <span id="game-title" class="title"></span>
           <button id="mute" type="button" class="small" aria-pressed="false"></button>
         </header>
 
         <div class="stats">
-          <div class="stat"><span class="label">Score</span><span id="score" class="value">0</span></div>
           <div class="stat"><span class="label">Swipes</span><span id="swipes" class="value">0</span></div>
-          <div class="stat"><span class="label">Best</span><span id="best" class="value">0</span></div>
+          <div class="stat"><span class="label">Par</span><span id="par" class="value">0</span></div>
+          <div class="stat"><span class="label">Best</span><span id="best" class="value">-</span></div>
         </div>
 
-        <div class="info">
-          <div id="target-chip" class="chip" hidden>
-            <span class="label">Target</span><span id="target" class="value">10</span>
-          </div>
-          <div class="chip"><span class="label">Next</span><span id="next" class="value">1</span></div>
-          <div id="multiplier" class="chip mult" hidden></div>
-        </div>
-
-        <div
-          id="board"
-          class="board"
-          tabindex="0"
-          role="group"
-          aria-label="Game board. Arrow keys move the selection, Shift with an arrow key swipes it."
-        >
+        <div id="board" class="board" tabindex="0" role="group" aria-label="Game board">
           <div id="grid" class="grid"></div>
         </div>
 
-        <p id="legend" class="legend">Glowing tiles score with a single swipe.</p>
+        <p id="hint" class="legend" hidden></p>
+        <div class="actions">
+          <button id="undo" type="button" class="secondary">Undo</button>
+          <button id="restart" type="button" class="secondary">Restart</button>
+        </div>
         <div id="live" class="sr-only" aria-live="polite"></div>
       </section>
 
-      <div id="end" class="overlay" role="dialog" aria-modal="true" aria-labelledby="end-title" hidden>
+      <div id="win" class="overlay" role="dialog" aria-modal="true" aria-labelledby="win-title" hidden>
         <div class="dialog">
-          <h2 id="end-title">Run over</h2>
-          <p class="final"><span id="end-score">0</span></p>
-          <p id="end-best" class="help"></p>
+          <h2 id="win-title"></h2>
+          <p id="win-stars" class="final" role="img"></p>
+          <p id="win-swipes" class="help"></p>
+          <p id="win-best" class="help"></p>
           <div class="actions">
-            <button id="again" type="button" class="primary">Play again</button>
-            <button id="end-menu" type="button" class="secondary">Menu</button>
+            <button id="next" type="button" class="primary">Next level</button>
+            <button id="replay" type="button" class="secondary">Replay</button>
+            <button id="win-levels" type="button" class="secondary">Levels</button>
             <button id="share" type="button" class="secondary" hidden>Share</button>
           </div>
           <p id="share-status" class="help" role="status"></p>
+        </div>
+      </div>
+
+      <div id="stuck" class="overlay" role="dialog" aria-modal="true" aria-labelledby="stuck-title" hidden>
+        <div class="dialog">
+          <h2 id="stuck-title">Stuck</h2>
+          <p class="help">The board can no longer be cleared.</p>
+          <div class="actions">
+            <button id="stuck-undo" type="button" class="primary">Undo</button>
+            <button id="retry" type="button" class="secondary">Retry</button>
+          </div>
         </div>
       </div>
     </main>

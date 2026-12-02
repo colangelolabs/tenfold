@@ -1,19 +1,13 @@
-/** Seed identifiers: one shared seed per mode per UTC day, or a free seed. */
-import type { Mode } from './board';
-import { hashString } from './rng';
+/** The daily level: one pool index per UTC day, so consecutive days never repeat. */
 
-export const FREE_SEED_ID = 'free';
+const DAY_MS = 86_400_000;
 
 /** UTC calendar date of a moment, as YYYY-MM-DD. */
-export function utcDate(moment: Date): string {
-  return moment.toISOString().slice(0, 10);
-}
+export const utcDate = (moment: Date): string => moment.toISOString().slice(0, 10);
 
-/** Storage and display id of a daily game. */
-export function dailySeedId(date: string): string {
-  return `daily-${date}`;
-}
-
-export function dailySeed(mode: Mode, date: string): number {
-  return hashString(`tenfold:${mode}:${date}`);
+/** The index in a pool of `size` levels for a UTC date: whole days since the Unix epoch, modulo the pool. */
+export function dailyIndex(date: string, size: number): number {
+  const days = Math.floor(Date.parse(`${date}T00:00:00Z`) / DAY_MS);
+  if (!Number.isInteger(days)) throw new RangeError(`Not a YYYY-MM-DD date: ${date}`);
+  return ((days % size) + size) % size;
 }

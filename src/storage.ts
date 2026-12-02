@@ -1,11 +1,9 @@
 /** Persistence in localStorage; every access tolerates storage being unavailable. */
-import type { Mode } from './engine/board';
+import { parseProgress, type Progress } from './progress.ts';
 
 const MUTE_KEY = 'tenfold:muted';
-
-function bestKey(mode: Mode, seedId: string): string {
-  return `tenfold:best:${mode}:${seedId}`;
-}
+const PROGRESS_KEY = 'tenfold:progress:v1';
+const LEGACY_PREFIX = 'tenfold:best:';
 
 function read(key: string): string | null {
   try {
@@ -23,19 +21,26 @@ function write(key: string, value: string): void {
   }
 }
 
-export function loadBest(mode: Mode, seedId: string): number {
-  const value = Number(read(bestKey(mode, seedId)));
-  return Number.isFinite(value) && value > 0 ? value : 0;
+export const loadProgress = (): Progress => parseProgress(read(PROGRESS_KEY));
+
+export function saveProgress(progress: Progress): void {
+  write(PROGRESS_KEY, JSON.stringify(progress));
 }
 
-export function saveBest(mode: Mode, seedId: string, score: number): void {
-  if (score > loadBest(mode, seedId)) write(bestKey(mode, seedId), String(score));
-}
-
-export function loadMuted(): boolean {
-  return read(MUTE_KEY) === '1';
-}
+export const loadMuted = (): boolean => read(MUTE_KEY) === '1';
 
 export function saveMuted(muted: boolean): void {
   write(MUTE_KEY, muted ? '1' : '0');
+}
+
+/** Removes the best scores saved under the earlier `tenfold:best:` keys. */
+export function dropLegacyScores(): void {
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(LEGACY_PREFIX)) localStorage.removeItem(key);
+    }
+  } catch {
+    // Storage is unavailable: there is nothing to remove.
+  }
 }

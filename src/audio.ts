@@ -1,6 +1,6 @@
-/** WebAudio tones: one note per resolution wave, rising a step each wave. */
-import { CONFIG } from './config';
-import { loadMuted, saveMuted } from './storage';
+/** WebAudio tones: a tick for a move, a note for a clear, a short rise for a win. */
+import { CONFIG } from './config.ts';
+import { loadMuted, saveMuted } from './storage.ts';
 
 type AudioWindow = typeof window & { webkitAudioContext?: typeof AudioContext };
 
@@ -17,9 +17,9 @@ export function unlockAudio(): void {
   if (context.state === 'suspended') void context.resume();
 }
 
-function tone(frequency: number, seconds: number, volume: number): void {
+function tone(frequency: number, seconds: number, volume: number, delay = 0): void {
   if (muted || !context) return;
-  const start = context.currentTime;
+  const start = context.currentTime + delay;
   const oscillator = context.createOscillator();
   const gain = context.createGain();
   oscillator.type = 'triangle';
@@ -32,15 +32,22 @@ function tone(frequency: number, seconds: number, volume: number): void {
   oscillator.stop(start + seconds + 0.02);
 }
 
-/** The note for the k-th wave (1-based) of a swipe. */
-export function playWave(wave: number): void {
-  const { baseHz, stepSemitones, noteMs } = CONFIG.audio;
-  tone(baseHz * 2 ** ((stepSemitones * (wave - 1)) / 12), noteMs / 1000, 0.16);
+const pitch = (semitones: number): number => CONFIG.audio.baseHz * 2 ** (semitones / 12);
+
+/** A soft low tick for a slide or a merge. */
+export function playMove(): void {
+  tone(CONFIG.audio.baseHz / 2, 0.06, 0.08);
 }
 
-/** A soft low tick for a swipe that starts no chain. */
-export function playSwipe(): void {
-  tone(CONFIG.audio.baseHz / 2, 0.06, 0.08);
+/** One note for a pair that clears. */
+export function playClear(): void {
+  tone(pitch(0), CONFIG.audio.noteMs / 1000, 0.16);
+}
+
+/** A short rising run for a solved level. */
+export function playWin(): void {
+  const seconds = CONFIG.audio.noteMs / 1000;
+  CONFIG.audio.winSemitones.forEach((semitones, i) => tone(pitch(semitones), seconds, 0.16, i * seconds * 0.7));
 }
 
 export function isMuted(): boolean {

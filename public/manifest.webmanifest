@@ -1,7 +1,7 @@
 {
   "name": "Tenfold",
   "short_name": "Tenfold",
-  "description": "A number puzzle: swipe tiles together, carry past ten and chain the waves.",
+  "description": "A number puzzle: swipe tiles together until every pair makes ten.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
