@@ -1,3 +1,16 @@
+# Local secrets
+.env
+.env.local
+.env.*.local
+
+# Windows download metadata
+*:Zone.Identifier
+
+# Installed packages
 node_modules/
+
+# Build output
 dist/
+
+# TypeScript incremental build info
 *.tsbuildinfo
