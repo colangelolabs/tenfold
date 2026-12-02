@@ -22,6 +22,9 @@
       "Read(//**/.env.production)",
       "Read(//**/.env.staging)",
       "Read(//**/.env.test)",
+      "Read(~/.aws/**)",
+      "Read(~/.config/gh/**)",
+      "Read(~/.ssh/**)",
       "Edit(//**/*.key)",
       "Edit(//**/*.pem)",
       "Edit(//**/.env)",
@@ -30,7 +33,10 @@
       "Edit(//**/.env.local)",
       "Edit(//**/.env.production)",
       "Edit(//**/.env.staging)",
-      "Edit(//**/.env.test)"
+      "Edit(//**/.env.test)",
+      "Edit(~/.aws/**)",
+      "Edit(~/.config/gh/**)",
+      "Edit(~/.ssh/**)"
     ]
   }
 }
