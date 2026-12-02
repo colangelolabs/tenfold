@@ -1,46 +1,59 @@
 # Tenfold
 
-A number puzzle for phones and desktops. Swipe tiles together, push past ten, and chain the carries: each extra wave of a chain doubles what it scores. Two modes share one board, one swipe budget and one score. It installs as an app and plays offline.
+A number puzzle for phones and desktops: swipe tiles together until every pair makes ten, and clear the board in as few swipes as you can. It has 100 levels and a daily, installs as an app and plays offline.
 
 ## Run it
 
 ```
 npm ci
 npm run dev        # dev server
-npm test           # engine unit tests (vitest)
+npm test           # engine, level and progress tests (vitest)
 npm run typecheck  # tsc --noEmit
 npm run build      # production build into dist/
 npm run preview    # serve the production build
+npm run levels     # regenerate the shipped levels (see Tuning)
 ```
 
 Node 22 or newer is required.
 
 ## How to play
 
-You start with 30 swipes on a 5x5 board. A valid swipe costs one swipe; every pop (Carry) or cleared run (Split) refunds one. The run ends when swipes reach 0 after the board has settled, or in Split when no tile can be split.
+**The board.** A level is a fixed board of at most 5 by 5 cells. Each cell is empty, holds a tile from 1 to 9, or holds a stone. You win when the board is empty: no tiles and no stones.
 
-**Carry.** Swipe a tile onto an orthogonal neighbour and the neighbour becomes the sum. The source cell empties, the tiles above it fall and a new digit 1 to 9 drops in at the top of the column. Then every tile of 10 or more carries: it keeps its ones digit and adds 1 to each neighbour. Any tile left at exactly 0 pops and refills from the top. Carries and pops repeat in waves until nothing is 10 or more.
+**Swiping.** Drag a tile toward a neighbouring cell.
 
-**Split.** Tiles are 1 to 99 and the target sits above the board. Swipe a two-digit tile that is not a multiple of 10: it keeps its tens digit and the ones digit is pushed into the next cell in that direction, shifting the rest of the line along (the tile pushed off the edge is lost). On an edge tile swiped outward the ones digit is simply lost. Every straight run of two or more adjacent tiles that sums to the target then clears, overlapping runs together, and columns fall and refill. The target starts at 10 and rises by 5 every 250 points, up to 150.
+- Onto a tile: the two add up. A sum of exactly 10 clears both tiles. A smaller sum merges them into the cell you swiped toward, which shows the sum, and your cell empties.
+- Toward an empty cell: the tile slides that way until the next cell is a tile, a stone or the edge. It stops there without merging; merging is another swipe.
+- Refused: the tile shakes and no swipe is spent. That happens when the sum would be over 10, the neighbour is a stone, the neighbour is off the board, or the cell you swiped is empty or a stone.
+- Stones never move or merge. When a pair clears, every stone beside either tile of the pair breaks.
+- While you drag, the cell you are heading for shows the result: the sum of a merge, a clear marked on both tiles and on the stones that would break, a ghost where a slide lands, or a refusal with the sum that was too large. Dragging back under the threshold cancels, and letting go commits.
 
-**Scoring.** Within one swipe, wave k is worth 2^(k-1) times the base score. Carry: 1 point per carrying tile and 10 per pop. Split: target x run length per cleared run. The longest chain counts toward the shared result.
+Nothing is random: every legal swipe counts one swipe.
 
-**Hints.** A glowing tile has some swipe that pops (Carry) or clears (Split). The Next chip shows the value the next spawn will take.
+**Par and stars.** Each level shows its par, the fewest swipes that clear it. Finishing at par or under earns 3 stars, within 2 swipes of par earns 2, and any solve earns 1. The game keeps your fewest swipes for each level.
+
+**Undo, restart and stuck.** Undo takes back one swipe at a time, back to the start, and Restart begins the level again; both are always available. When no run of swipes can clear the board any more, the game says so and offers Undo or Retry. A board the search cannot settle within its limit is never called stuck.
+
+**Levels.** Levels 1 to 3 teach a clear, a merge and a slide, with an arrow on the board showing the next swipe of a shortest solution. After that the boards grow from 3 by 3 with few tiles toward 5 by 5, and difficulty rises through level 40. Level 41 introduces stones and starts again from small boards, rising to level 100. A level opens once the one before it is solved, and the level select shows your stars.
+
+**Daily.** The Daily button opens the level of the UTC date, the same for everyone. Once solved it offers Share, which uses the native share sheet and falls back to the clipboard.
 
 **Controls.**
 
 - Touch and mouse: drag a tile in a direction; the dominant axis picks it.
-- Keyboard: arrow keys move the selection, Shift with an arrow swipes the selected tile, M toggles sound, Escape returns to the menu.
-
-**Daily and Free play.** Daily gives everyone the same sequence for a given mode and UTC date and offers a Share button on the end screen (the native share sheet, else the clipboard). Free play uses a random seed. The best score is kept in the browser per mode and seed.
+- Keyboard: arrow keys move the selection, Shift with an arrow swipes the selected tile, U or Z undoes, R restarts, M toggles sound, Escape returns to the level select.
 
 ## Tuning
 
-Every tuning value lives in `src/config.ts`: board size, starting swipes, refunds, digit and value ranges, the target curve (`targetFor`), scoring constants, swipe thresholds, the wave cap, animation timing and the tone pitch.
+Three kinds of value, each in a module of its own; input and rendering hold none of them.
+
+- **The play rules** (target, board side, digit range, star thresholds, the stuck search budget): `src/engine/rules.ts`.
+- **The levels**: `scripts/levels/params.ts` holds the generator parameters (seed, how many levels, the size and tile bands, the first stone level, the tutorial boards and hints) and `scripts/levels/difficulty.ts` the difficulty ordering. `npm run levels` runs the generator, which solves every level with the engine's solver and rewrites `src/levels/levels.ts` and `src/levels/daily-pool.ts`. Those two files are generated, committed and never edited by hand; the same seed reproduces them byte for byte.
+- **Presentation** (swipe thresholds, animation time, audio): `src/config.ts`.
 
 ## Layout
 
-`src/engine/` is the pure game logic (no DOM, no clock, no `Math.random`); callers pass seeds, and a state plus a swipe always yields the same result. `src/` holds the renderer, input, audio, storage and sharing. `tests/` covers the engine.
+`src/engine/` is the pure game logic (no DOM, no clock, no `Math.random`): a board and a swipe always yield the same result. `src/levels/` holds the generated levels. `src/` also holds the renderer, input, audio, storage, progress and sharing, `scripts/levels/` the offline level generator, which is never shipped, and `tests/` the tests.
 
 ## Deploy
 

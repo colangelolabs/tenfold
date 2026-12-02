@@ -1,91 +1,148 @@
 /**
- * The board as a DOM grid. Cells are updated in place; motion comes from CSS
- * animations that the effect classes below trigger.
+ * The board as a DOM grid, rebuilt for each level's size. Cells are updated in
+ * place; motion comes from CSS animations that the effect classes trigger.
  */
-import type { Cell, Grid } from './engine/board';
+import { type Board, type Dir, DIRS, EMPTY, type Pos, STONE } from './engine/board.ts';
+import type { Outcome } from './engine/swipe.ts';
 
-/** Cells to mark while drawing a board snapshot. */
+/** Cells to animate while drawing a board snapshot. */
 export interface Effects {
-  /** Tiles that carry. */
-  carried?: readonly Cell[];
-  /** Tiles about to pop or clear. */
-  cleared?: readonly Cell[];
-  /** Tiles that fell or spawned. */
-  moved?: readonly Cell[];
-  /** Tiles the swipe itself changed. */
-  changed?: readonly Cell[];
+  /** A cleared pair and the stones it breaks. */
+  pop?: readonly Pos[];
+  /** A tile that moves onto its neighbour before a merge. */
+  into?: { readonly from: Pos; readonly to: Pos };
+  /** A tile that slid, drawn at its landing cell. */
+  slide?: { readonly from: Pos; readonly to: Pos };
+  /** Cells that bump: the tile a merge landed on. */
+  bump?: readonly Pos[];
 }
 
-const EFFECT_CLASSES = ['fx-carry', 'fx-pop', 'fx-fall', 'fx-bump', 'fx-shake'];
+/** What an unfinished drag would do. */
+export interface Preview {
+  readonly from: Pos;
+  readonly dir: Dir;
+  readonly outcome: Outcome;
+}
+
+const EFFECT_CLASSES = ['fx-pop', 'fx-into', 'fx-slide', 'fx-bump', 'fx-shake'];
 const HUE_STEP = 47;
 
 export class BoardView {
-  private readonly cells: HTMLElement[] = [];
-  private readonly tiles: HTMLElement[] = [];
+  private readonly board: HTMLElement;
+  private readonly grid: HTMLElement;
+  private cols = 0;
+  private cells: HTMLElement[] = [];
+  private tiles: HTMLElement[] = [];
+  private badges: HTMLElement[] = [];
 
-  constructor(
-    private readonly grid: HTMLElement,
-    private readonly size: number,
-  ) {
-    grid.style.setProperty('--size', String(size));
-    for (let i = 0; i < size * size; i++) {
+  constructor(board: HTMLElement, grid: HTMLElement) {
+    this.board = board;
+    this.grid = grid;
+  }
+
+  private index(pos: Pos): number {
+    return pos.row * this.cols + pos.col;
+  }
+
+  /** Rebuilds the grid for a board of `rows` by `cols` cells. */
+  setSize(rows: number, cols: number): void {
+    this.cols = cols;
+    this.board.style.setProperty('--rows', String(rows));
+    this.board.style.setProperty('--cols', String(cols));
+    this.board.style.setProperty('--side', String(Math.max(rows, cols)));
+    this.cells = [];
+    this.tiles = [];
+    this.badges = [];
+    for (let i = 0; i < rows * cols; i++) {
       const cell = document.createElement('div');
       cell.className = 'cell';
       const tile = document.createElement('span');
       tile.className = 'tile';
-      cell.append(tile);
-      grid.append(cell);
+      const badge = document.createElement('span');
+      badge.className = 'badge';
+      cell.append(tile, badge);
       this.cells.push(cell);
       this.tiles.push(tile);
+      this.badges.push(badge);
     }
+    this.grid.replaceChildren(...this.cells);
   }
 
-  private index(cell: Cell): number {
-    return cell.row * this.size + cell.col;
-  }
-
-  /** Draws a snapshot, replaying the animations of the cells named in `effects`. */
-  setBoard(board: Grid, effects: Effects = {}): void {
+  /** Draws a snapshot, replaying the animations named in `effects`. */
+  setBoard(board: Board, effects: Effects = {}): void {
     const marks: string[][] = this.tiles.map(() => []);
-    const mark = (cells: readonly Cell[] | undefined, name: string) => {
-      for (const cell of cells ?? []) marks[this.index(cell)].push(name);
+    for (const pos of effects.pop ?? []) marks[this.index(pos)].push('fx-pop');
+    for (const pos of effects.bump ?? []) marks[this.index(pos)].push('fx-bump');
+    const offset = (at: Pos, from: Pos, to: Pos, name: string) => {
+      marks[this.index(at)].push(name);
+      this.tiles[this.index(at)].style.setProperty('--dx', String(from.col - to.col));
+      this.tiles[this.index(at)].style.setProperty('--dy', String(from.row - to.row));
     };
-    mark(effects.carried, 'fx-carry');
-    mark(effects.cleared, 'fx-pop');
-    mark(effects.moved, 'fx-fall');
-    mark(effects.changed, 'fx-bump');
+    if (effects.into) offset(effects.into.from, effects.into.from, effects.into.to, 'fx-into');
+    if (effects.slide) offset(effects.slide.to, effects.slide.from, effects.slide.to, 'fx-slide');
 
     for (const tile of this.tiles) tile.classList.remove(...EFFECT_CLASSES);
     void this.grid.offsetWidth; // restart animations that were running
 
-    board.forEach((line, row) =>
-      line.forEach((value, col) => {
-        const i = row * this.size + col;
-        const tile = this.tiles[i];
-        const text = String(value);
-        if (tile.textContent !== text) tile.textContent = text;
-        tile.style.setProperty('--hue', String((value * HUE_STEP) % 360));
-        tile.classList.toggle('two', value >= 10);
-        tile.classList.add(...marks[i]);
-      }),
-    );
-  }
-
-  /** Marks the tiles with a scoring swipe; null clears the marks. */
-  setHints(hints: readonly (readonly boolean[])[] | null): void {
-    this.cells.forEach((cell, i) => {
-      const row = Math.floor(i / this.size);
-      cell.classList.toggle('glow', hints?.[row][i % this.size] === true);
+    board.cells.forEach((value, i) => {
+      const tile = this.tiles[i];
+      const text = value > EMPTY ? String(value) : '';
+      if (tile.textContent !== text) tile.textContent = text;
+      this.cells[i].dataset.kind = value === STONE ? 'stone' : value === EMPTY ? 'empty' : 'tile';
+      tile.style.setProperty('--hue', String((value * HUE_STEP) % 360));
+      tile.classList.add(...marks[i]);
     });
   }
 
+  /** Shows the result of a drag on the cells it touches; null clears it. */
+  setPreview(preview: Preview | null): void {
+    this.cells.forEach((cell, i) => {
+      delete cell.dataset.preview;
+      this.badges[i].textContent = '';
+    });
+    if (!preview) return;
+    const { from, dir, outcome } = preview;
+    const show = (pos: Pos, mode: string, text = '') => {
+      this.cells[this.index(pos)].dataset.preview = mode;
+      this.badges[this.index(pos)].textContent = text;
+    };
+    const next = { row: from.row + DIRS[dir].dr, col: from.col + DIRS[dir].dc };
+    switch (outcome.kind) {
+      case 'clear':
+        show(from, 'clear');
+        show(outcome.to, 'clear');
+        for (const stone of outcome.broken) show(stone, 'break');
+        break;
+      case 'merge':
+        show(from, 'from');
+        show(outcome.to, 'merge', String(outcome.sum));
+        break;
+      case 'slide':
+        show(from, 'from');
+        show(outcome.to, 'slide', this.tiles[this.index(from)].textContent ?? '');
+        break;
+      case 'refused':
+        if (outcome.reason === 'no-tile') break;
+        show(from, 'refused');
+        if (outcome.reason === 'too-large') show(next, 'refused', String(outcome.sum));
+        else if (outcome.reason === 'stone') show(next, 'refused');
+        break;
+    }
+  }
+
+  /** Points an arrow from a cell in a direction; null removes it. */
+  setGuide(guide: { readonly from: Pos; readonly dir: Dir } | null): void {
+    this.cells.forEach((cell) => delete cell.dataset.guide);
+    if (guide) this.cells[this.index(guide.from)].dataset.guide = guide.dir;
+  }
+
   setCursor(row: number, col: number): void {
-    this.cells.forEach((cell, i) => cell.classList.toggle('cursor', i === row * this.size + col));
+    this.cells.forEach((cell, i) => cell.classList.toggle('cursor', i === this.index({ row, col })));
   }
 
   /** Shakes a tile whose swipe was refused. */
-  shake(row: number, col: number): void {
-    const tile = this.tiles[row * this.size + col];
+  shake(pos: Pos): void {
+    const tile = this.tiles[this.index(pos)];
     tile.classList.remove('fx-shake');
     void tile.offsetWidth;
     tile.classList.add('fx-shake');

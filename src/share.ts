@@ -1,28 +1,19 @@
-/** The shareable result text of a finished game, and how to send it. */
-import type { Mode } from './engine/board';
+/** The shareable result of a solved daily, and how to send it. */
+import { plural, starsText } from './text.ts';
 
 export interface Result {
-  mode: Mode;
-  /** `daily-YYYY-MM-DD`. */
-  seedId: string;
-  score: number;
-  longestChain: number;
-  swipesUsed: number;
-}
-
-const MAX_FLAMES = 10;
-
-export function modeLabel(mode: Mode): string {
-  return mode === 'carry' ? 'Carry' : 'Split';
+  /** UTC date, YYYY-MM-DD. */
+  date: string;
+  swipes: number;
+  par: number;
+  stars: number;
 }
 
 export function resultText(result: Result): string {
-  const date = result.seedId.replace(/^daily-/, '');
-  const flames = '🔥'.repeat(Math.min(result.longestChain, MAX_FLAMES)) || '🧩';
   return [
-    `Tenfold ${modeLabel(result.mode)} ${date}`,
-    `Score ${result.score}, longest chain ${result.longestChain}, ${result.swipesUsed} swipes`,
-    flames,
+    `Tenfold daily ${result.date}`,
+    `Solved in ${plural(result.swipes, 'swipe')} (par ${result.par})`,
+    starsText(result.stars),
   ].join('\n');
 }
 

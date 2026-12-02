@@ -1,4 +1,6 @@
 {
+  // The level generator in scripts/ runs the engine under Node's type stripping, which needs
+  // `.ts` in import paths and syntax that erases to plain JavaScript.
   "compilerOptions": {
     "target": "ES2022",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
@@ -7,8 +9,11 @@
     "types": ["vite/client"],
     "strict": true,
     "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+    "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "tests"]
+  "include": ["src", "tests", "scripts"]
 }

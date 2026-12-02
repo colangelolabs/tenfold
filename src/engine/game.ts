@@ -1,54 +1,50 @@
-/** Entry points of the engine: start a game, swipe, preview the next spawn. */
-import { CONFIG, targetFor } from '../config';
-import { type Dir, type GameState, type Mode, type SwipeResult, drawSpawn } from './board';
-import { swipeCarry } from './carry';
-import { findRuns, hasLegalSplit, swipeSplit } from './split';
+/** A level in play: swipes, undo, restart, the stars. Pure: a state and a swipe always give the same result. */
+import { type Board, type Dir, isCleared, type Level, parseBoard } from './board.ts';
+import { RULES } from './rules.ts';
+import { checkStuck } from './solver.ts';
+import { applyOutcome, type Outcome, outcomeOf } from './swipe.ts';
 
-function drawBoard(mode: Mode, rng: number): { board: number[][]; rng: number } {
-  let stream = rng;
-  const board: number[][] = [];
-  for (let row = 0; row < CONFIG.boardSize; row++) {
-    const line: number[] = [];
-    for (let col = 0; col < CONFIG.boardSize; col++) {
-      const [value, next] = drawSpawn(mode, stream);
-      stream = next;
-      line.push(value);
-    }
-    board.push(line);
-  }
-  return { board, rng: stream };
+export interface GameState {
+  readonly level: Level;
+  readonly board: Board;
+  /** The board before each swipe taken, oldest first; its length is the swipe count. */
+  readonly history: readonly Board[];
 }
 
-/**
- * A new game from a seed. The initial board comes from the same stream as
- * later spawns; split boards are redrawn until they hold no matching run
- * and at least one legal swipe.
- */
-export function newGame(mode: Mode, seed: number): GameState {
-  const target = mode === 'split' ? targetFor(0) : 0;
-  let drawn = drawBoard(mode, seed | 0);
-  while (mode === 'split' && (findRuns(drawn.board, target).length > 0 || !hasLegalSplit(drawn.board))) {
-    drawn = drawBoard(mode, drawn.rng);
-  }
+export const startLevel = (level: Level): GameState => ({ level, board: parseBoard(level.rows), history: [] });
+
+export const swipeCount = (state: GameState): number => state.history.length;
+
+export const isWon = (state: GameState): boolean => isCleared(state.board);
+
+/** True when the board is not clear and no run of swipes can clear it. An undecided check is not stuck. */
+export const isStuck = (state: GameState): boolean => !isWon(state) && checkStuck(state.board) === 'dead';
+
+/** What a swipe would do, leaving the state alone. */
+export const previewSwipe = (state: GameState, row: number, col: number, dir: Dir): Outcome =>
+  outcomeOf(state.board, row, col, dir);
+
+/** Applies a swipe. A refusal returns the same state and spends no swipe. */
+export function applySwipe(state: GameState, row: number, col: number, dir: Dir): { state: GameState; outcome: Outcome } {
+  const outcome = previewSwipe(state, row, col, dir);
+  if (outcome.kind === 'refused') return { state, outcome };
   return {
-    mode,
-    board: drawn.board,
-    rng: drawn.rng,
-    score: 0,
-    swipesLeft: CONFIG.startingSwipes,
-    over: false,
-    target,
-    swipesUsed: 0,
-    longestChain: 0,
+    state: { ...state, board: applyOutcome(state.board, outcome), history: [...state.history, state.board] },
+    outcome,
   };
 }
 
-/** Swipes the tile at (row, col). An invalid swipe returns the same state and spends nothing. */
-export function applySwipe(state: GameState, row: number, col: number, dir: Dir): SwipeResult {
-  return state.mode === 'carry' ? swipeCarry(state, row, col, dir) : swipeSplit(state, row, col, dir);
+/** Takes back the last swipe and its count. */
+export function undo(state: GameState): GameState {
+  const board = state.history.at(-1);
+  return board ? { ...state, board, history: state.history.slice(0, -1) } : state;
 }
 
-/** The value the next spawn will take. */
-export function peekSpawn(state: GameState): number {
-  return drawSpawn(state.mode, state.rng)[0];
+/** Back to the level's starting board with no swipes. */
+export const restart = (state: GameState): GameState => startLevel(state.level);
+
+/** 3 at par or under, 2 within the slack over par, 1 for any solve. */
+export function starsFor(swipes: number, par: number): 1 | 2 | 3 {
+  if (swipes <= par) return 3;
+  return swipes <= par + RULES.twoStarSlack ? 2 : 1;
 }

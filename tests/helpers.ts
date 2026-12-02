@@ -1,45 +1,40 @@
-import { CONFIG, targetFor } from '../src/config';
-import { drawSpawn, type GameState, type Mode } from '../src/engine/board';
+import { type Board, formatBoard, isCleared, parseBoard } from '../src/engine/board.ts';
+import { startLevel } from '../src/engine/game.ts';
+import { stepsFrom } from '../src/engine/solver.ts';
 
-/** A 5x5 board of `fill` with the given [row, col, value] cells set. */
-export function boardOf(fill: number, cells: ReadonlyArray<readonly [number, number, number]> = []): number[][] {
-  const board = Array.from({ length: CONFIG.boardSize }, () => new Array<number>(CONFIG.boardSize).fill(fill));
-  for (const [row, col, value] of cells) board[row][col] = value;
-  return board;
-}
+/** A board from its rows in the text form. */
+export const board = (...rows: string[]): Board => parseBoard(rows);
+
+/** The text form of a board, for readable expectations. */
+export const rowsOf = (value: Board): string[] => formatBoard(value);
+
+/** A fresh game on a board made from rows; the par does not matter to the rules. */
+export const gameOn = (...rows: string[]) => startLevel({ rows, par: 1 });
 
 /**
- * A state with an exact board, built directly instead of drawn. The default
- * seed makes the first split spawns 73, 33, 29, 54, 87 (all above any target
- * sum used here, so refills never form runs by themselves).
+ * The par by a plain breadth-first search over the engine's moves: no bound, no
+ * pruning, no shared dead set, so it shares nothing with the solver's shortcuts.
+ * Returns the fewest swipes, `null` for none, or `'capped'` once `cap` distinct
+ * boards have been seen without an answer.
  */
-export function stateFrom(
-  mode: Mode,
-  board: number[][],
-  options: { seed?: number; swipesLeft?: number; score?: number } = {},
-): GameState {
-  const score = options.score ?? 0;
-  return {
-    mode,
-    board,
-    rng: options.seed ?? 2,
-    score,
-    swipesLeft: options.swipesLeft ?? CONFIG.startingSwipes,
-    over: false,
-    target: mode === 'split' ? targetFor(score) : 0,
-    swipesUsed: 0,
-    longestChain: 0,
-  };
-}
-
-/** The next `count` spawn values the stream yields from `seed`. */
-export function spawns(mode: Mode, seed: number, count: number): number[] {
-  const values: number[] = [];
-  let rng = seed;
-  for (let i = 0; i < count; i++) {
-    const [value, next] = drawSpawn(mode, rng);
-    values.push(value);
-    rng = next;
+export function plainPar(start: Board, cap: number): number | null | 'capped' {
+  const keyOf = (value: Board) => String.fromCharCode(...value.cells.map((cell) => cell + 1));
+  if (isCleared(start)) return 0;
+  const seen = new Set([keyOf(start)]);
+  let frontier = [start];
+  for (let swipes = 1; frontier.length > 0; swipes++) {
+    const next: Board[] = [];
+    for (const current of frontier) {
+      for (const step of stepsFrom(current)) {
+        if (isCleared(step.board)) return swipes;
+        const key = keyOf(step.board);
+        if (seen.has(key)) continue;
+        if (seen.size >= cap) return 'capped';
+        seen.add(key);
+        next.push(step.board);
+      }
+    }
+    frontier = next;
   }
-  return values;
+  return null;
 }

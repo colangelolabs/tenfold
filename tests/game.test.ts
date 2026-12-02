@@ -1,127 +1,110 @@
 import { describe, expect, it } from 'vitest';
-import { CONFIG, targetFor } from '../src/config';
-import { DIR_LIST, type GameState, type Mode } from '../src/engine/board';
-import { dailySeed, dailySeedId, utcDate } from '../src/engine/daily';
-import { applySwipe, newGame, peekSpawn } from '../src/engine/game';
-import { hintGrid } from '../src/engine/hints';
-import { hashString, nextInt } from '../src/engine/rng';
-import { findRuns, hasLegalSplit } from '../src/engine/split';
-import { boardOf, stateFrom } from './helpers';
+import { applySwipe, isStuck, isWon, previewSwipe, restart, starsFor, startLevel, swipeCount, undo } from '../src/engine/game.ts';
+import { gameOn, rowsOf } from './helpers.ts';
 
-/** Plays `steps` swipes, each the first valid one found from a rotating starting point. */
-function play(mode: Mode, seed: number, steps: number): GameState[] {
-  const moves = Array.from({ length: 25 }, (_, i) => DIR_LIST.map((dir) => [Math.floor(i / 5), i % 5, dir] as const)).flat();
-  const states = [newGame(mode, seed)];
-  for (let step = 0; step < steps && !states[step].over; step++) {
-    for (let k = 0; k < moves.length; k++) {
-      const [row, col, dir] = moves[(step * 37 + k) % moves.length];
-      const result = applySwipe(states[step], row, col, dir);
-      if (result.valid) {
-        states.push(result.state);
-        break;
-      }
-    }
-    if (states.length === step + 1) break;
-  }
-  return states;
-}
+describe('swipes', () => {
+  it('counts one swipe per legal swipe and records the board for undo', () => {
+    const start = gameOn('4..6');
+    const slid = applySwipe(start, 0, 0, 'right');
+    expect(slid.outcome.kind).toBe('slide');
+    expect(swipeCount(slid.state)).toBe(1);
+    expect(rowsOf(slid.state.board)).toEqual(['..46']);
+  });
 
-describe('target curve', () => {
-  it('starts at 10, rises 5 every 250 points and caps at 150', () => {
-    expect(targetFor(0)).toBe(10);
-    expect(targetFor(249)).toBe(10);
-    expect(targetFor(250)).toBe(15);
-    expect(targetFor(500)).toBe(20);
-    expect(targetFor(250 * 28)).toBe(150);
-    expect(targetFor(1_000_000)).toBe(150);
+  it('leaves state and count alone on a refusal', () => {
+    const start = gameOn('78');
+    const refused = applySwipe(start, 0, 0, 'right');
+    expect(refused.outcome).toMatchObject({ kind: 'refused', reason: 'too-large', sum: 15 });
+    expect(refused.state).toBe(start);
+    expect(swipeCount(refused.state)).toBe(0);
+  });
+
+  it('previews without changing the state', () => {
+    const start = gameOn('23');
+    expect(previewSwipe(start, 0, 0, 'right')).toMatchObject({ kind: 'merge', sum: 5 });
+    expect(rowsOf(start.board)).toEqual(['23']);
+    expect(swipeCount(start)).toBe(0);
+  });
+
+  it('reports the stones a clear breaks', () => {
+    const { outcome } = applySwipe(gameOn('#46'), 0, 1, 'right');
+    expect(outcome).toMatchObject({ kind: 'clear', broken: [{ row: 0, col: 0 }] });
   });
 });
 
-describe('seeding', () => {
-  it('derives different seeds for different days and modes', () => {
-    expect(dailySeed('carry', '2026-12-02')).not.toBe(dailySeed('carry', '2026-12-03'));
-    expect(dailySeed('split', '2026-12-02')).not.toBe(dailySeed('split', '2026-12-03'));
-    expect(dailySeed('carry', '2026-12-02')).not.toBe(dailySeed('split', '2026-12-02'));
-    expect(dailySeed('carry', '2026-12-02')).toBe(hashString('tenfold:carry:2026-12-02'));
+describe('undo and restart', () => {
+  const play = () => {
+    let state = gameOn('235');
+    for (const [row, col, dir] of [[0, 0, 'right'], [0, 1, 'right']] as const) state = applySwipe(state, row, col, dir).state;
+    return state;
+  };
+
+  it('takes back one swipe and its count, down to the start', () => {
+    const played = play();
+    expect(swipeCount(played)).toBe(2);
+    const once = undo(played);
+    expect(swipeCount(once)).toBe(1);
+    expect(rowsOf(once.board)).toEqual(['.55']);
+    const twice = undo(once);
+    expect(swipeCount(twice)).toBe(0);
+    expect(rowsOf(twice.board)).toEqual(['235']);
+    expect(undo(twice)).toBe(twice);
   });
 
-  it('names a daily game by its UTC date', () => {
-    expect(utcDate(new Date('2026-12-02T23:59:59Z'))).toBe('2026-12-02');
-    expect(utcDate(new Date('2026-12-03T00:00:00Z'))).toBe('2026-12-03');
-    expect(dailySeedId('2026-12-02')).toBe('daily-2026-12-02');
-  });
-
-  it.each<Mode>(['carry', 'split'])('%s: the same seed gives identical boards and results for the same moves', (mode) => {
-    const seed = dailySeed(mode, '2026-12-02');
-    expect(newGame(mode, seed)).toEqual(newGame(mode, seed));
-    const first = play(mode, seed, 20);
-    const second = play(mode, seed, 20);
-    expect(first.length).toBeGreaterThan(1);
-    expect(second).toEqual(first);
-  });
-
-  it.each<Mode>(['carry', 'split'])('%s: different seeds give different boards', (mode) => {
-    expect(newGame(mode, 1).board).not.toEqual(newGame(mode, 2).board);
-  });
-
-  it('draws the carry spawn at the top of the swiped column, whatever the move', () => {
-    const start = newGame('carry', 12345);
-    const expected = peekSpawn(start);
-    const [, rngAfterOne] = nextInt(start.rng, CONFIG.carry.digitMin, CONFIG.carry.digitMax);
-    const quiet: { col: number; board0: number; rng: number }[] = [];
-    for (let row = 0; row < 5; row++) {
-      for (let col = 0; col < 5; col++) {
-        for (const dir of DIR_LIST) {
-          const result = applySwipe(start, row, col, dir);
-          if (result.valid && result.waves.length === 0) {
-            quiet.push({ col, board0: result.state.board[0][col], rng: result.state.rng });
-          }
-        }
-      }
-    }
-    expect(new Set(quiet.map((q) => q.col)).size).toBeGreaterThan(1);
-    for (const q of quiet) {
-      expect(q.board0).toBe(expected);
-      expect(q.rng).toBe(rngAfterOne);
-    }
-  });
-
-  it('starts carry boards with digits 1 to 9 and split boards with no run and a legal swipe', () => {
-    for (let seed = 1; seed <= 60; seed++) {
-      const carry = newGame('carry', seed);
-      expect(carry.board.flat().every((v) => v >= 1 && v <= 9)).toBe(true);
-      expect(carry.swipesLeft).toBe(CONFIG.startingSwipes);
-
-      const split = newGame('split', seed);
-      expect(split.board.flat().every((v) => v >= 1 && v <= 99)).toBe(true);
-      expect(findRuns(split.board, split.target)).toEqual([]);
-      expect(hasLegalSplit(split.board)).toBe(true);
-      expect(split.target).toBe(10);
-    }
+  it('restarts from the first board with no swipes', () => {
+    const fresh = restart(play());
+    expect(swipeCount(fresh)).toBe(0);
+    expect(rowsOf(fresh.board)).toEqual(['235']);
   });
 });
 
-describe('hints', () => {
-  it('flags tiles whose swipe pops and not a dud, without touching the stream', () => {
-    const state = stateFrom('carry', boardOf(3, [[3, 0, 5], [4, 0, 5]]));
-    const before = applySwipe(state, 3, 0, 'down');
-    const hints = hintGrid(state);
-    expect(hints[3][0]).toBe(true);
-    expect(hints[4][0]).toBe(true);
-    expect(hints[0][4]).toBe(false);
-    expect(hints.flat().filter(Boolean)).toHaveLength(2);
-    expect(applySwipe(state, 3, 0, 'down')).toEqual(before);
+describe('won and stuck', () => {
+  it('is won when the board is empty', () => {
+    const start = gameOn('46');
+    expect(isWon(start)).toBe(false);
+    expect(isWon(applySwipe(start, 0, 0, 'right').state)).toBe(true);
   });
 
-  it('flags the tile whose split clears a run in split mode', () => {
-    const state = stateFrom('split', boardOf(50, [[2, 1, 34], [2, 2, 3]]));
-    const hints = hintGrid(state);
-    expect(hints[2][1]).toBe(true);
-    expect(hints.flat().filter(Boolean)).toHaveLength(1);
+  it('is not won while a stone remains', () => {
+    const cleared = applySwipe(gameOn('46', '..', '.#'), 0, 0, 'right').state;
+    expect(isWon(cleared)).toBe(false);
+    expect(isStuck(cleared)).toBe(true);
   });
 
-  it('flags nothing once the run is over', () => {
-    const state = { ...stateFrom('carry', boardOf(3, [[3, 0, 5], [4, 0, 5]])), over: true };
-    expect(hintGrid(state).flat().some(Boolean)).toBe(false);
+  it('reports a board that no swipes can clear', () => {
+    expect(isStuck(gameOn('1#9'))).toBe(true);
+    expect(isStuck(gameOn('5.#.5'))).toBe(true);
+    expect(isStuck(gameOn('1.1'))).toBe(true);
+  });
+
+  it('does not report a board that can still be cleared', () => {
+    expect(isStuck(gameOn('4.6'))).toBe(false);
+    expect(isStuck(gameOn('235'))).toBe(false);
+  });
+
+  it('turns stuck after a swipe that ruins the board, and live again after undo', () => {
+    const live = gameOn('14', '96');
+    expect(isStuck(live)).toBe(false);
+    const ruined = applySwipe(live, 0, 0, 'right').state;
+    expect(isStuck(ruined)).toBe(true);
+    expect(isStuck(undo(ruined))).toBe(false);
+  });
+});
+
+describe('stars', () => {
+  it('gives 3 at par or under, 2 within par + 2 and 1 beyond', () => {
+    expect([2, 3, 4, 5, 6, 7].map((swipes) => starsFor(swipes, 4))).toEqual([3, 3, 3, 2, 2, 1]);
+    expect(starsFor(5, 4)).toBe(2);
+    expect(starsFor(6, 4)).toBe(2);
+    expect(starsFor(7, 4)).toBe(1);
+    expect(starsFor(1, 4)).toBe(3);
+  });
+});
+
+describe('starting a level', () => {
+  it('parses the rows and starts at zero swipes', () => {
+    const state = startLevel({ rows: ['4.6'], par: 2 });
+    expect(rowsOf(state.board)).toEqual(['4.6']);
+    expect(swipeCount(state)).toBe(0);
   });
 });
