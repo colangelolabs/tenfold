@@ -1,0 +1,21 @@
+# Keeps the SHA-pinned actions in .github/workflows and the npm dependencies in
+# package-lock.json current: a PR when a new release appears, immediately for
+# published vulnerabilities.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci  # PR titles are Conventional Commits (.claude/rules/releases.md)
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      npm:
+        patterns: ["*"]

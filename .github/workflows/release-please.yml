@@ -1,0 +1,24 @@
+# Automated versioning and changelog. Parses Conventional Commit titles of
+# squash-merged PRs, maintains a release PR that accumulates CHANGELOG.md and
+# the version bump (version.txt, the single source of the version), and on
+# merge of that PR tags vX.Y.Z and creates the GitHub Release. The repository
+# setting "Allow GitHub Actions to create and approve pull requests" must be on.
+name: release-please
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  issues: write  # release-please manages autorelease labels via the issues API
+  pull-requests: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    steps:
+      # SHA-pinned: this workflow holds write permissions, so a mutable tag
+      # must not decide what code runs here. Dependabot bumps the pin.
+      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
