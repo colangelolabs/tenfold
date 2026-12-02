@@ -32,28 +32,32 @@ Nothing is random: every legal swipe counts one swipe.
 
 **Par and stars.** Each level shows its par, the fewest swipes that clear it. Finishing at par or under earns 3 stars, within 2 swipes of par earns 2, and any solve earns 1. The game keeps your fewest swipes for each level.
 
-**Undo, restart and stuck.** Undo takes back one swipe at a time, back to the start, and Restart begins the level again; both are always available. When no run of swipes can clear the board any more, the game says so and offers Undo or Retry. A board the search cannot settle within its limit is never called stuck.
+**Undo, restart and stuck.** Undo takes back one swipe at a time, back to the start, and Restart begins the level again; both are always available. When no run of swipes can clear the board any more, a banner under the board says so and offers Undo or Retry; the board stays playable, and the banner goes once a position that can still be cleared is back. A board the search cannot settle within its limit is never called stuck.
 
-**Levels.** Levels 1 to 3 teach a clear, a merge and a slide, with an arrow on the board showing the next swipe of a shortest solution. After that the boards grow from 3 by 3 with few tiles toward 5 by 5, and difficulty rises through level 40. Level 41 introduces stones and starts again from small boards, rising to level 100. A level opens once the one before it is solved, and the level select shows your stars.
+**Hints.** The Hint button (or H) points an arrow at the first swipe of a shortest solution from the current position; the arrow goes away with your next swipe. If the board can no longer be cleared it says so and points you to Undo; if the search cannot settle within its limit it says no hint is available. A solve in which a hint was shown earns at most 2 stars, whatever its swipes. Undo keeps that mark, Restart clears it. Levels 1 to 3 always show their arrow for free and have no Hint button.
 
-**Daily.** The Daily button opens the level of the UTC date, the same for everyone. Once solved it offers Share, which uses the native share sheet and falls back to the clipboard.
+**Levels.** Levels 1 to 3 teach a clear, a merge and a slide, with an arrow on the board showing the next swipe of a shortest solution. After that the boards grow from 3 by 3 with few tiles toward 5 by 5, and difficulty rises through level 40. Level 41 introduces stones and starts again from small boards, rising to level 100. The first 3 unsolved levels are open to play, so you can skip a hard one; the level select marks each level solved (with its stars), open or locked, and Next goes to the next open level you have not solved.
+
+**Daily.** The Daily button opens the level of the UTC date, the same for everyone; Hint and its star cap work the same there. Once solved it offers Share, which uses the native share sheet and falls back to the clipboard. The button shows your streak, the run of consecutive UTC dates solved ending today, or ending yesterday while today's is unsolved; once today's is solved it shows a countdown to the next daily at UTC midnight. The shared text adds the streak when it is 2 days or more.
+
+**Feedback.** A clear bursts, plays a note that climbs a step with each clearing swipe in a row and drops back after a swipe that clears nothing (a merge, a slide or a refusal), and on a win the earned stars land one by one. Phones that support vibration buzz briefly on a clear and differently on a refused swipe; iOS Safari has no vibration API, so it gets none. Muting sound also silences vibration. Under `prefers-reduced-motion` the burst is dropped and the stars appear at once.
 
 **Controls.**
 
 - Touch and mouse: drag a tile in a direction; the dominant axis picks it.
-- Keyboard: arrow keys move the selection, Shift with an arrow swipes the selected tile, U or Z undoes, R restarts, M toggles sound, Escape returns to the level select.
+- Keyboard: arrow keys move the selection, Shift with an arrow swipes the selected tile, H shows a hint, U or Z undoes, R restarts, M toggles sound, Escape returns to the level select.
 
 ## Tuning
 
 Three kinds of value, each in a module of its own; input and rendering hold none of them.
 
-- **The play rules** (target, board side, digit range, star thresholds, the stuck search budget): `src/engine/rules.ts`.
+- **The play rules** (target, board side, digit range, star thresholds, the star cap of a hint, how many unsolved levels are open, the search budget): `src/engine/rules.ts`.
 - **The levels**: `scripts/levels/params.ts` holds the generator parameters (seed, how many levels, the size and tile bands, the first stone level, the tutorial boards and hints) and `scripts/levels/difficulty.ts` the difficulty ordering. `npm run levels` runs the generator, which solves every level with the engine's solver and rewrites `src/levels/levels.ts` and `src/levels/daily-pool.ts`. Those two files are generated, committed and never edited by hand; the same seed reproduces them byte for byte.
-- **Presentation** (swipe thresholds, animation time, audio): `src/config.ts`.
+- **Presentation** (swipe thresholds, animation time, search slice sizes, star timing, vibration patterns, audio including the clear's rising notes): `src/config.ts`.
 
 ## Layout
 
-`src/engine/` is the pure game logic (no DOM, no clock, no `Math.random`): a board and a swipe always yield the same result. `src/levels/` holds the generated levels. `src/` also holds the renderer, input, audio, storage, progress and sharing, `scripts/levels/` the offline level generator, which is never shipped, and `tests/` the tests.
+`src/engine/` is the pure game logic (no DOM, no clock, no `Math.random`): a board and a swipe always yield the same result. `src/levels/` holds the generated levels. `src/` also holds the renderer, input, audio, vibration, storage, progress and sharing, `scripts/levels/` the offline level generator, which is never shipped, and `tests/` the tests.
 
 ## Deploy
 

@@ -1,9 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import { applyOutcome, outcomeOf } from '../src/engine/swipe.ts';
 import { isCleared } from '../src/engine/board.ts';
-import { checkStuck, lowerBound, solve, startStuckSearch } from '../src/engine/solver.ts';
+import { checkStuck, lowerBound, solve, startSolve, startStuckSearch } from '../src/engine/solver.ts';
 import { createRng } from '../scripts/levels/rng.ts';
 import { board, plainPar } from './helpers.ts';
+
+describe('startSolve', () => {
+  it('gives the same answer a few states at a time as in one call', () => {
+    const start = board('2..3', '..5.');
+    const run = startSolve(start);
+    let result = run.step(1);
+    let slices = 1;
+    while (result === 'pending') {
+      result = run.step(1);
+      slices++;
+    }
+    expect(slices).toBeGreaterThan(1);
+    expect(result).toEqual(solve(start));
+  });
+});
 
 describe('solve', () => {
   it('finds the shortest solution and plays it out', () => {

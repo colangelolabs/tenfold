@@ -260,16 +260,30 @@ export type Solution =
   /** The search ended with nothing found: there is no solution, or the budget ran out first. */
   | { readonly status: 'unsolvable' | 'unknown'; readonly effort: number };
 
+/** A shortest-solution search that runs a few states at a time. */
+export interface SolveRun {
+  /** Expands up to `states` more states; `pending` means call again. */
+  step(states: number): Solution | 'pending';
+}
+
+export function startSolve(board: Board, budget: number = RULES.searchBudget): SolveRun {
+  const search = new Search(board, false, budget, new Set());
+  return {
+    step(states) {
+      const progress = search.step(states);
+      if (progress === 'pending') return 'pending';
+      if (progress === 'found') return { status: 'solved', moves: search.moves(), effort: search.expanded };
+      return { status: progress === 'exhausted' ? 'unsolvable' : 'unknown', effort: search.expanded };
+    },
+  };
+}
+
 /**
  * A shortest solution of a board: its length is the par, and `effort` counts
  * the states expanded to find it.
  */
-export function solve(board: Board, budget: number = RULES.searchBudget): Solution {
-  const search = new Search(board, false, budget, new Set());
-  const progress = search.step(Number.MAX_SAFE_INTEGER);
-  if (progress === 'found') return { status: 'solved', moves: search.moves(), effort: search.expanded };
-  return { status: progress === 'exhausted' ? 'unsolvable' : 'unknown', effort: search.expanded };
-}
+export const solve = (board: Board, budget: number = RULES.searchBudget): Solution =>
+  startSolve(board, budget).step(Number.MAX_SAFE_INTEGER) as Solution;
 
 export type Verdict = 'alive' | 'dead' | 'unknown';
 

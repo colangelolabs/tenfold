@@ -1,4 +1,5 @@
-/** Words for what the game shows and says: stars and the result of a swipe. */
+/** Words for what the game shows and says: stars, the result of a swipe, hints and streaks. */
+import type { Dir } from './engine/board.ts';
 import type { Outcome } from './engine/swipe.ts';
 
 export const starsText = (stars: number): string => '★'.repeat(stars) + '☆'.repeat(3 - stars);
@@ -24,3 +25,16 @@ export function outcomeText(outcome: Outcome): string {
             : 'Refused: there is no tile there.';
   }
 }
+
+export const streakText = (days: number): string => `${days}-day streak`;
+
+/** A clock face, HH:MM:SS, for a span of milliseconds rounded up to a whole second. */
+export function clockText(ms: number): string {
+  const seconds = Math.max(0, Math.ceil(ms / 1000));
+  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map((n) => String(n).padStart(2, '0')).join(':');
+}
+
+export const hintCostText = (cap: number): string => `Hint used: ${plural(cap, 'star')} at most.`;
+
+/** What a hint's arrow asks for, for a screen reader. */
+export const hintMoveText = (row: number, col: number, dir: Dir): string => `Hint: swipe row ${row + 1}, column ${col + 1} ${dir}.`;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applySwipe, isStuck, isWon, previewSwipe, restart, starsFor, startLevel, swipeCount, undo } from '../src/engine/game.ts';
+import { applySwipe, isStuck, isWon, markHinted, previewSwipe, restart, starsFor, starsOf, startLevel, swipeCount, undo } from '../src/engine/game.ts';
 import { gameOn, rowsOf } from './helpers.ts';
 
 describe('swipes', () => {
@@ -98,6 +98,43 @@ describe('stars', () => {
     expect(starsFor(6, 4)).toBe(2);
     expect(starsFor(7, 4)).toBe(1);
     expect(starsFor(1, 4)).toBe(3);
+  });
+});
+
+describe('stars with a hint', () => {
+  it('caps a hinted solve at two stars at par, and leaves two and one alone', () => {
+    expect(starsFor(4, 4, true)).toBe(2);
+    expect(starsFor(3, 4, true)).toBe(2);
+    expect(starsFor(6, 4, true)).toBe(2);
+    expect(starsFor(7, 4, true)).toBe(1);
+    expect(starsFor(4, 4, false)).toBe(3);
+  });
+
+  it('applies to the stars of a play whose hint was shown, over par too', () => {
+    const solved = (hinted: boolean, extra: number) => {
+      let state = startLevel({ rows: ['46'], par: 1 });
+      if (hinted) state = markHinted(state);
+      return starsOf({ ...state, history: Array(1 + extra).fill(state.board) });
+    };
+    expect(solved(false, 0)).toBe(3);
+    expect(solved(true, 0)).toBe(2);
+    expect(solved(true, 2)).toBe(2);
+    expect(solved(true, 3)).toBe(1);
+  });
+
+  it('exempts a tutorial level: its free arrow leaves no mark and no cap', () => {
+    const state = markHinted(startLevel({ rows: ['46'], par: 1, tutorial: true }));
+    expect(state.hinted).toBe(false);
+    expect(starsOf(applySwipe(state, 0, 0, 'right').state)).toBe(3);
+  });
+
+  it('keeps the mark through undo and swipes, and clears it on restart', () => {
+    const hinted = markHinted(startLevel({ rows: ['4..6'], par: 2 }));
+    const moved = applySwipe(hinted, 0, 0, 'right').state;
+    expect(moved.hinted).toBe(true);
+    expect(undo(moved).hinted).toBe(true);
+    expect(restart(moved).hinted).toBe(false);
+    expect(starsOf(applySwipe(applySwipe(restart(moved), 0, 0, 'right').state, 0, 2, 'right').state)).toBe(3);
   });
 });
 

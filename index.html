@@ -16,6 +16,7 @@
         <h1>Tenfold</h1>
         <p class="tagline">Swipe tiles together until every pair makes ten.</p>
         <button id="daily" type="button" class="primary"></button>
+        <p id="daily-next" class="help" hidden></p>
         <div id="level-grid" class="level-grid" role="group" aria-label="Levels"></div>
       </section>
 
@@ -36,8 +37,18 @@
           <div id="grid" class="grid"></div>
         </div>
 
+        <div id="stuck" class="banner" hidden>
+          <p class="banner-text">The board can no longer be cleared.</p>
+          <div class="actions">
+            <button id="stuck-undo" type="button" class="primary">Undo</button>
+            <button id="retry" type="button" class="secondary">Retry</button>
+          </div>
+        </div>
+
         <p id="hint" class="legend" hidden></p>
+        <p id="note" class="legend" hidden></p>
         <div class="actions">
+          <button id="show-hint" type="button" class="secondary">Hint</button>
           <button id="undo" type="button" class="secondary">Undo</button>
           <button id="restart" type="button" class="secondary">Restart</button>
         </div>
@@ -50,6 +61,7 @@
           <h2 id="win-title"></h2>
           <p id="win-stars" class="final" role="img"></p>
           <p id="win-swipes" class="help"></p>
+          <p id="win-hint" class="help" hidden></p>
           <p id="win-best" class="help"></p>
           <div class="actions">
             <button id="next" type="button" class="primary">Next level</button>
@@ -58,17 +70,6 @@
             <button id="share" type="button" class="secondary" hidden>Share</button>
           </div>
           <p id="share-status" class="help" role="status"></p>
-        </div>
-      </div>
-
-      <div id="stuck" class="overlay" role="dialog" aria-modal="true" aria-labelledby="stuck-title" hidden>
-        <div class="dialog">
-          <h2 id="stuck-title">Stuck</h2>
-          <p class="help">The board can no longer be cleared.</p>
-          <div class="actions">
-            <button id="stuck-undo" type="button" class="primary">Undo</button>
-            <button id="retry" type="button" class="secondary">Retry</button>
-          </div>
         </div>
       </div>
     </main>
