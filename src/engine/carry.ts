@@ -6,18 +6,18 @@
 import { CONFIG } from '../config';
 import {
   type Cell,
-  type Dir,
-  type GameState,
-  type SwipeResult,
-  type Wave,
   cellsWhere,
   cloneBoard,
   collapse,
+  type Dir,
   DIR_LIST,
   DIRS,
   finishSwipe,
+  type GameState,
   inBounds,
   multiplierFor,
+  type SwipeResult,
+  type Wave,
 } from './board';
 
 export function swipeCarry(state: GameState, row: number, col: number, dir: Dir): SwipeResult {
