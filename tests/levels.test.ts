@@ -1,19 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import { levelKey, parseBoard, stoneCount, tileCount, tileSum } from '../src/engine/board.ts';
+import { DOUBLER, isConnected, levelKey, parseBoard, tileCount, tileSum, WILD } from '../src/engine/board.ts';
 import { checkStuck, solve, stepsFrom } from '../src/engine/solver.ts';
 import { RULES } from '../src/engine/rules.ts';
 import { DAILY_POOL } from '../src/levels/daily-pool.ts';
 import { LEVELS } from '../src/levels/levels.ts';
 import { canonicalKey } from '../scripts/levels/boards.ts';
 import { difficulty } from '../scripts/levels/difficulty.ts';
-import { PARAMS } from '../scripts/levels/params.ts';
-import { plainPar } from './helpers.ts';
+import { firstLevelOf, MECHANICS, PARAMS } from '../scripts/levels/params.ts';
+import { mechanicsOf, plainPar } from './helpers.ts';
 
-/** Distinct boards the plain search may see per level, and the levels it must finish for the check to count. */
-const PAR_SEARCH_CAP = 10_000;
-const MIN_PAR_COVERED = 35;
+/** Distinct boards the plain search may see per level, and the levels of each kind it must finish for the check to count. */
+const PAR_SEARCH_CAP = 20_000;
+/** The cap for the fixed finale levels, which the usual cap leaves undecided. */
+const FINALE_SEARCH_CAP = 3_000_000;
+const MIN_PAR_COVERED = { plain: 15, walls: 45, stones: 40, frozen: 20, wild: 15, doubling: 10 };
 
 const shipped = [...LEVELS.map((level, i) => ({ level, name: `level ${i + 1}` })), ...DAILY_POOL.map((level, i) => ({ level, name: `daily ${i + 1}` }))];
+
+const kindsOf = (rows: readonly string[]): string[] => {
+  const shown = Object.entries(mechanicsOf(rows)).filter(([, present]) => present);
+  return shown.length > 0 ? shown.map(([mechanic]) => mechanic) : ['plain'];
+};
 
 describe('the shipped levels', () => {
   it('number what the generator parameters ask for', () => {
@@ -22,12 +29,13 @@ describe('the shipped levels', () => {
     expect(DAILY_POOL.length).toBeGreaterThan(1);
   });
 
-  it.each(shipped)('$name fits the board limits and sums to a multiple of the target', ({ level }) => {
+  it.each(shipped)('$name fits the board limits, is one connected shape, and has tiles that can make tens', ({ level }) => {
     const board = parseBoard(level.rows);
     expect(board.rows).toBeLessThanOrEqual(RULES.maxSide);
     expect(board.cols).toBeLessThanOrEqual(RULES.maxSide);
-    expect(tileSum(board) % RULES.target).toBe(0);
+    expect(isConnected(board)).toBe(true);
     expect(tileCount(board)).toBeGreaterThan(0);
+    if (!board.cells.includes(WILD) && !board.cells.includes(DOUBLER)) expect(tileSum(board) % RULES.target).toBe(0);
   });
 
   it.each(shipped)('$name is solvable with a shortest solution equal to its par', ({ level }) => {
@@ -36,16 +44,24 @@ describe('the shipped levels', () => {
     if (solution.status === 'solved') expect(solution.moves).toHaveLength(level.par);
   });
 
-  it('have the par a plain breadth-first search finds, on every level it finishes under the state cap', () => {
-    let covered = 0;
+  it('have the par a plain breadth-first search finds, on every level it finishes under the state cap, for every mechanic', () => {
+    const covered: Record<string, number> = {};
     for (const { level, name } of shipped) {
       const par = plainPar(parseBoard(level.rows), PAR_SEARCH_CAP);
       if (par === 'capped') continue;
-      covered++;
       expect(par, name).toBe(level.par);
+      for (const kind of kindsOf(level.rows)) covered[kind] = (covered[kind] ?? 0) + 1;
     }
-    expect(covered).toBeGreaterThanOrEqual(MIN_PAR_COVERED);
-  }, 30_000);
+    for (const [kind, least] of Object.entries(MIN_PAR_COVERED)) expect(covered[kind] ?? 0, kind).toBeGreaterThanOrEqual(least);
+  }, 60_000);
+
+  it('have the par a plain search finds on finale levels it cannot finish at the usual cap', () => {
+    for (const [number, par] of [[92, 8], [93, 9], [96, 10]] as const) {
+      const level = LEVELS[number - 1];
+      expect(level?.par, `level ${number}`).toBe(par);
+      expect(plainPar(parseBoard(level?.rows ?? []), FINALE_SEARCH_CAP), `level ${number}`).toBe(par);
+    }
+  }, 60_000);
 
   it.each(shipped)('$name leaves no board one swipe in that the stuck check cannot decide', ({ level }) => {
     for (const step of stepsFrom(parseBoard(level.rows))) expect(checkStuck(step.board)).not.toBe('unknown');
@@ -57,11 +73,18 @@ describe('the shipped levels', () => {
     const keys = shipped.map(({ level }) => canonicalKey(parseBoard(level.rows)));
     expect(new Set(keys).size).toBe(keys.length);
   });
+
+  it('mix every mechanic in the daily pool', () => {
+    for (const mechanic of MECHANICS) {
+      expect(DAILY_POOL.filter((level) => mechanicsOf(level.rows)[mechanic]).length, mechanic).toBeGreaterThanOrEqual(10);
+    }
+  });
 });
 
 describe('the main set', () => {
-  it('opens with a clear, a merge and a slide, each with a hint and an arrow', () => {
-    expect(LEVELS.slice(0, 3).map((level) => level.par)).toEqual([1, 2, 2]);
+  it('opens with a clear, a merge and a slide that clears on contact, each with a hint and an arrow', () => {
+    expect(LEVELS.slice(0, PARAMS.tutorial.length).map((level) => level.par)).toEqual(PARAMS.tutorial.map((level) => level.par));
+    expect(LEVELS.slice(0, 3).map((level) => level.par)).toEqual([1, 2, 1]);
     for (const level of LEVELS.slice(0, 3)) {
       expect(level.hint).toBeTruthy();
       expect(level.tutorial).toBe(true);
@@ -69,35 +92,39 @@ describe('the main set', () => {
     expect(LEVELS.slice(3).some((level) => level.tutorial)).toBe(false);
   });
 
-  it('holds no stone before the first stone level and a stone in every level from it on', () => {
-    const first = PARAMS.firstStoneLevel - 1;
+  it('holds no mechanic before its section, and every board of a section holds the mechanic it introduces', () => {
     LEVELS.forEach((level, i) => {
-      const stones = stoneCount(parseBoard(level.rows));
-      if (i < first) expect(stones, `level ${i + 1}`).toBe(0);
-      else expect(stones, `level ${i + 1}`).toBeGreaterThan(0);
+      const shown = mechanicsOf(level.rows);
+      for (const mechanic of MECHANICS) {
+        if (shown[mechanic]) expect(i + 1, `${mechanic} in level ${i + 1}`).toBeGreaterThanOrEqual(firstLevelOf(mechanic));
+      }
+    });
+    PARAMS.sections.forEach((section, index) => {
+      if (!section.introduces) return;
+      const end = PARAMS.sections[index + 1]?.first ?? PARAMS.levelCount + 1;
+      for (const level of LEVELS.slice(section.first - 1, end - 1)) expect(mechanicsOf(level.rows)[section.introduces.mechanic]).toBe(true);
     });
   });
 
-  it('explains stones on the first stone level only', () => {
-    expect(LEVELS[PARAMS.firstStoneLevel - 1].hint).toBe(PARAMS.stoneHint);
-    expect(LEVELS.filter((level) => level.hint)).toHaveLength(PARAMS.tutorial.length + 1);
+  it('explains each mechanic on the first level that has it, and nowhere else but the tutorial', () => {
+    const introduced = PARAMS.sections.flatMap((section) => (section.introduces ? [section.first] : []));
+    expect(introduced).toHaveLength(MECHANICS.length);
+    for (const section of PARAMS.sections) {
+      if (section.introduces) expect(LEVELS[section.first - 1].hint).toBe(section.introduces.hint);
+    }
+    LEVELS.forEach((level, i) => {
+      if (i >= PARAMS.tutorial.length && !introduced.includes(i + 1)) expect(level.hint, `level ${i + 1}`).toBeUndefined();
+    });
   });
 
-  it('sorts each part by the difficulty the generator uses, so a change to it needs a regeneration', () => {
+  it('sorts each section by the difficulty the generator uses, so a change to it needs a regeneration', () => {
     const scores = LEVELS.map((level) => {
       const board = parseBoard(level.rows);
-      const solution = solve(board);
-      return difficulty({
-        rows: board.rows,
-        cols: board.cols,
-        tiles: tileCount(board),
-        stones: stoneCount(board),
-        par: level.par,
-        effort: solution.effort,
-      });
+      return difficulty(board, level.par, solve(board).effort);
     });
-    const sorted = (part: number[]) => part.every((score, i) => i === 0 || score >= part[i - 1]);
-    expect(sorted(scores.slice(PARAMS.tutorial.length, PARAMS.firstStoneLevel - 1))).toBe(true);
-    expect(sorted(scores.slice(PARAMS.firstStoneLevel - 1))).toBe(true);
+    PARAMS.sections.forEach((section, index) => {
+      const part = scores.slice(section.first - 1, (PARAMS.sections[index + 1]?.first ?? PARAMS.levelCount + 1) - 1);
+      expect(part.every((score, i) => i === 0 || score >= part[i - 1]), `section from level ${section.first}`).toBe(true);
+    });
   }, 30_000);
 });

@@ -1,9 +1,9 @@
 /**
  * Best-first search over boards. `solve` finds a shortest solution (the par);
- * a stuck search finds any solution fast, or proves there is none. Both skip a
- * board whose tiles cannot split into groups that each sum to the target.
+ * a stuck search finds any solution fast, or proves there is none. Both rest
+ * on `lowerBound`, which also proves some boards hopeless without a search.
  */
-import { type Board, DIR_LIST, type Dir, isCleared, isTile, STONE } from './board.ts';
+import { type Board, DIR_LIST, type Dir, digitOf, DOUBLER, isCleared, isFrozen, isMovable, isTile, STONE, WILD } from './board.ts';
 import { RULES } from './rules.ts';
 import { applyOutcome, outcomeOf } from './swipe.ts';
 
@@ -19,7 +19,7 @@ export interface Step {
   readonly rank: number;
 }
 
-const RANK = { clear: 0, merge: 1, slide: 2 } as const;
+const RANK = { clear: 0, merge: 1, double: 1, slide: 2 } as const;
 
 const keyOf = (board: Board): string => String.fromCharCode(...board.cells);
 
@@ -27,7 +27,7 @@ const keyOf = (board: Board): string => String.fromCharCode(...board.cells);
 export function stepsFrom(board: Board): Step[] {
   const steps: Step[] = [];
   board.cells.forEach((cell, index) => {
-    if (!isTile(cell)) return;
+    if (!isMovable(cell)) return;
     const row = Math.floor(index / board.cols);
     const col = index % board.cols;
     for (const dir of DIR_LIST) {
@@ -43,9 +43,19 @@ export function stepsFrom(board: Board): Step[] {
 /** One number naming a multiset of digits: their counts in base 26, as no board has more than 25 cells. */
 const countsKey = (counts: readonly number[]): number => counts.reduce((key, count, digit) => key + count * 26 ** digit, 0);
 
+/** Entries a memo may hold before it is emptied, so a long session does not grow without end. */
+const MEMO_LIMIT = 200_000;
+
 const groupMemo = new Map<number, number>();
 
-/** Most groups that sum to the target the digit counts (index = digit) split into; -1 if they cannot. */
+/**
+ * Most groups that sum to the target the digit counts (index = digit) split
+ * into; -1 if they cannot. With digit tiles alone this is the partition test:
+ * a merge and a thaw keep the digit sum, so each clear takes tiles whose digits
+ * sum to the target and the clears together take every tile. A group of k tiles
+ * takes k - 1 swipes (k - 2 merges and its clear), so the tiles minus the most
+ * groups is the fewest swipes, and tiles that do not split can never clear.
+ */
 function maxGroups(counts: number[]): number {
   let top = RULES.digitMax;
   while (top >= RULES.digitMin && counts[top] === 0) top--;
@@ -77,41 +87,112 @@ function completeGroup(counts: number[], max: number, remaining: number): number
   return best;
 }
 
+/** Piece kinds in `freePar`'s counts: the wild tile, the digits 1 to 9 at their own index, the doubling tile. */
+const WILD_AT = 0;
+const DOUBLER_AT = RULES.digitMax + 1;
+
+const freeMemo = new Map<number, number>();
+
 /**
- * Stones that no single clear can break together need a clear each. A clear
- * reaches stones within 3 steps of each other, so stones pairwise farther
- * apart than that count as a lower bound on the clears a board needs.
+ * The fewest swipes that clear the tiles if any two could meet whenever the
+ * rules let them join: each join (a merge, a doubling or a clear) is one swipe
+ * and a slide costs none. `counts` holds how many of each kind there are, by
+ * `WILD_AT`, digit and `DOUBLER_AT`. Infinity when no run of joins clears them.
+ * It is the exact cost of a relaxed game. Walls, stones and frozen tiles only
+ * limit who can meet, so the real par is at least this and a board this cannot
+ * clear is dead. A real swipe is a join (one swipe here too) or a slide (the
+ * same tiles), so a swipe lowers it by at most 1.
  */
-function clearsForStones(board: Board): number {
+function freePar(counts: number[]): number {
+  const key = countsKey(counts);
+  let best = freeMemo.get(key);
+  if (best !== undefined) return best;
+  best = counts.some((count) => count > 0) ? Infinity : 0;
+  for (let a = 0; a <= DOUBLER_AT; a++) {
+    for (let b = a; b <= DOUBLER_AT; b++) {
+      if (counts[a] < (a === b ? 2 : 1) || counts[b] < 1) continue;
+      const made = joined(a, b);
+      if (made === null) continue;
+      counts[a]--;
+      counts[b]--;
+      if (made > 0) counts[made]++;
+      best = Math.min(best, 1 + freePar(counts));
+      if (made > 0) counts[made]--;
+      counts[a]++;
+      counts[b]++;
+    }
+  }
+  freeMemo.set(key, best);
+  return best;
+}
+
+/** What two kinds make when swiped together: a digit, 0 for a clear, null when they cannot join. */
+function joined(a: number, b: number): number | null {
+  if (a === WILD_AT) return b === DOUBLER_AT ? null : 0;
+  if (b === DOUBLER_AT) {
+    if (a === DOUBLER_AT) return null;
+    const doubled = 2 * a;
+    return doubled > RULES.target ? null : doubled === RULES.target ? 0 : doubled;
+  }
+  const sum = a + b;
+  return sum > RULES.target ? null : sum === RULES.target ? 0 : sum;
+}
+
+/**
+ * Obstacles (stones and frozen tiles) that no single clear can reach together
+ * each need a clear of their own. A clear is two adjacent cells, and a stone or
+ * frozen tile beside either is at most 3 steps from one beside the other, so
+ * obstacles pairwise farther apart than that cannot share one. Obstacles never
+ * move while they stand, so the count holds for every later board.
+ */
+function clearsForObstacles(board: Board): number {
   const apart: { row: number; col: number }[] = [];
   board.cells.forEach((cell, index) => {
-    if (cell !== STONE) return;
-    const stone = { row: Math.floor(index / board.cols), col: index % board.cols };
-    if (apart.every((other) => Math.abs(other.row - stone.row) + Math.abs(other.col - stone.col) > 3)) apart.push(stone);
+    if (cell !== STONE && !isFrozen(cell)) return;
+    const obstacle = { row: Math.floor(index / board.cols), col: index % board.cols };
+    if (apart.every((other) => Math.abs(other.row - obstacle.row) + Math.abs(other.col - obstacle.col) > 3)) apart.push(obstacle);
   });
   return apart.length;
 }
 
 /**
- * The fewest swipes any play needs for a board, ignoring slides: a group of k
- * tiles takes k - 1 swipes, so it is the tiles minus the most groups. -1 when
- * the board can never clear: its tiles cannot split into tens, only stones
- * are left, or there are more groups' worth of stones than groups.
+ * A lower bound on the swipes any play needs, -1 when the board can never
+ * clear. It is admissible and consistent (a swipe lowers it by at most 1), so
+ * the A* search finds a shortest play and never needs to reopen a state.
+ *
+ * - Digit tiles alone, a frozen tile counting by its digit: `maxGroups`.
+ * - A wild or doubling tile on the board: `freePar`, as sums alone no longer
+ *   decide it (a wild tile ends any digit, a doubling tile adds to the sum).
+ * - Stones and no tile left: dead, as only a clearing pair breaks a stone.
+ * - Obstacles (stones and frozen tiles) that need more clears than a play can
+ *   make: dead. A clear takes two tiles, and with digit tiles alone there are
+ *   as many clears as groups.
  */
 export function lowerBound(board: Board): number {
-  const counts = new Array<number>(RULES.digitMax + 1).fill(0);
+  if (freeMemo.size > MEMO_LIMIT) freeMemo.clear();
+  if (groupMemo.size > MEMO_LIMIT) groupMemo.clear();
+  const counts = new Array<number>(DOUBLER_AT + 1).fill(0);
   let tiles = 0;
   for (const cell of board.cells) {
+    const kind = cell === WILD ? WILD_AT : cell === DOUBLER ? DOUBLER_AT : digitOf(cell);
     if (isTile(cell)) {
-      counts[cell]++;
+      counts[kind]++;
       tiles++;
     }
   }
-  const stoned = board.cells.includes(STONE);
-  if (tiles === 0) return stoned ? -1 : 0;
-  const groups = maxGroups(counts);
-  if (groups < 0 || (stoned && clearsForStones(board) > groups)) return -1;
-  return tiles - groups;
+  if (tiles === 0) return board.cells.includes(STONE) ? -1 : 0;
+  let clears = Math.floor(tiles / 2);
+  let swipes: number;
+  if (counts[WILD_AT] === 0 && counts[DOUBLER_AT] === 0) {
+    const groups = maxGroups(counts);
+    if (groups < 0) return -1;
+    swipes = tiles - groups;
+    clears = groups;
+  } else {
+    swipes = freePar(counts);
+    if (swipes === Infinity) return -1;
+  }
+  return clearsForObstacles(board) > clears ? -1 : swipes;
 }
 
 /** A min-heap of ids ordered by a numeric key. */
@@ -198,8 +279,8 @@ class Search {
 
   private queue(id: number): void {
     const depth = this.depth[id];
-    const stones = this.greedy ? this.boards[id].cells.filter((cell) => cell === STONE).length : 0;
-    this.open.push(this.greedy ? (this.bound[id] * 32 + stones) * 2 ** 26 - this.pushed++ : (depth + this.bound[id]) * 1024 - depth, id);
+    const obstacles = this.greedy ? this.boards[id].cells.filter((cell) => cell === STONE || isFrozen(cell)).length : 0;
+    this.open.push(this.greedy ? (this.bound[id] * 32 + obstacles) * 2 ** 26 - this.pushed++ : (depth + this.bound[id]) * 1024 - depth, id);
   }
 
   /** Expands up to `states` more states; once the budget is spent it keeps answering `budget`. */

@@ -3,15 +3,19 @@
 Where each kind of tuning value lives, so a later round changes it without
 touching input or rendering.
 
-- **The play rules' tuning** (target, board side, digit range, star thresholds,
-  the star cap of a hint, how many unsolved levels are open, the search
-  budget) lives in `src/engine/rules.ts`.
+- **The play rules' tuning** (target, board side, digit range, the
+  `slideMerges` switch, star thresholds, the star cap of a hint, how many
+  unsolved levels are open, the search budget) lives in `src/engine/rules.ts`.
+  The generator and the solver read the switch, so a change to it is followed by
+  `npm run levels`.
 - **Level generation** has two modules under `scripts/levels/`: the generator
-  parameters (seed, level counts, size and tile bands, first stone level,
-  tutorial boards, hints) in `params.ts`, and the difficulty ordering in
-  `difficulty.ts`. The levels without stones and the levels with stones are
-  each sorted by difficulty on their own: the score falls at the first stone
-  level, which starts again from small boards.
+  parameters (seed, level counts, tutorial boards, hints and the sections) in
+  `params.ts`, and the difficulty ordering in `difficulty.ts`. A section is a run
+  of levels that starts at a level number, introduces at most one new piece (walls,
+  stones, frozen, wild or doubling tiles) with its hint, and holds bands of board
+  sizes, tile mixes and par ranges. Each section is sorted by difficulty on its
+  own, so the score falls at the first level of every section, which starts again
+  from small boards.
 - **Presentation tuning** (swipe thresholds, animation time, search slice
   sizes, star timing, vibration patterns, audio) lives in `src/config.ts`.
 - **Input and rendering** (`src/input.ts`, `src/render.ts`, `src/main.ts`) hold

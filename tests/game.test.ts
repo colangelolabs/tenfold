@@ -4,11 +4,18 @@ import { gameOn, rowsOf } from './helpers.ts';
 
 describe('swipes', () => {
   it('counts one swipe per legal swipe and records the board for undo', () => {
-    const start = gameOn('4..6');
+    const start = gameOn('4..7');
     const slid = applySwipe(start, 0, 0, 'right');
     expect(slid.outcome.kind).toBe('slide');
     expect(swipeCount(slid.state)).toBe(1);
-    expect(rowsOf(slid.state.board)).toEqual(['..46']);
+    expect(rowsOf(slid.state.board)).toEqual(['..47']);
+  });
+
+  it('counts a slide that clears on contact as one swipe', () => {
+    const slid = applySwipe(gameOn('4..6'), 0, 0, 'right');
+    expect(slid.outcome).toMatchObject({ kind: 'clear', slid: true });
+    expect(swipeCount(slid.state)).toBe(1);
+    expect(isWon(slid.state)).toBe(true);
   });
 
   it('leaves state and count alone on a refusal', () => {
@@ -58,11 +65,53 @@ describe('undo and restart', () => {
   });
 });
 
+describe('undo across every kind of swipe', () => {
+  const swipes = {
+    slide: [['4..7'], 0, 0, 'right'],
+    merge: [['23'], 0, 0, 'right'],
+    clear: [['46'], 0, 0, 'right'],
+    'clear beside a stone and a frozen tile': [['#46a'], 0, 1, 'right'],
+    'clear on contact after a slide': [['4..6', 'X.a.'], 0, 0, 'right'],
+    doubling: [['D3'], 0, 0, 'right'],
+    'doubling that clears with a 5': [['D5', '#.'], 0, 0, 'right'],
+    'wild clear': [['*8c'], 0, 0, 'right'],
+  } as const;
+
+  it.each(Object.entries(swipes))('takes back a %s and its count', (_name, [rows, row, col, dir]) => {
+    const start = gameOn(...rows);
+    const played = applySwipe(start, row, col, dir);
+    expect(played.outcome.kind).not.toBe('refused');
+    expect(rowsOf(played.state.board)).not.toEqual(rows);
+    const back = undo(played.state);
+    expect(rowsOf(back.board)).toEqual(rows);
+    expect(swipeCount(back)).toBe(0);
+  });
+});
+
 describe('won and stuck', () => {
   it('is won when the board is empty', () => {
     const start = gameOn('46');
     expect(isWon(start)).toBe(false);
     expect(isWon(applySwipe(start, 0, 0, 'right').state)).toBe(true);
+  });
+
+  it('is not won while a tile of any kind or a stone remains, and walls do not count', () => {
+    for (const symbol of ['3', 'c', '*', 'D', '#']) expect(isWon(gameOn(`${symbol}.`)), symbol).toBe(false);
+    expect(isWon(gameOn('X.', '.X'))).toBe(true);
+    const cleared = applySwipe(gameOn('46X'), 0, 0, 'right').state;
+    expect(rowsOf(cleared.board)).toEqual(['..X']);
+    expect(isWon(cleared)).toBe(true);
+  });
+
+  it('is won by clearing a frozen tile once it thaws', () => {
+    let state = gameOn('a46', '..9');
+    for (const [row, col, dir] of [[0, 1, 'right'], [0, 0, 'right'], [0, 2, 'down']] as const) {
+      expect(isWon(state)).toBe(false);
+      state = applySwipe(state, row, col, dir).state;
+    }
+    expect(rowsOf(state.board)).toEqual(['...', '...']);
+    expect(isWon(state)).toBe(true);
+    expect(swipeCount(state)).toBe(3);
   });
 
   it('is not won while a stone remains', () => {
@@ -75,6 +124,8 @@ describe('won and stuck', () => {
     expect(isStuck(gameOn('1#9'))).toBe(true);
     expect(isStuck(gameOn('5.#.5'))).toBe(true);
     expect(isStuck(gameOn('1.1'))).toBe(true);
+    expect(isStuck(gameOn('*.'))).toBe(true);
+    expect(isStuck(gameOn('a.1'))).toBe(true);
   });
 
   it('does not report a board that can still be cleared', () => {
@@ -129,12 +180,12 @@ describe('stars with a hint', () => {
   });
 
   it('keeps the mark through undo and swipes, and clears it on restart', () => {
-    const hinted = markHinted(startLevel({ rows: ['4..6'], par: 2 }));
+    const hinted = markHinted(startLevel({ rows: ['235'], par: 2 }));
     const moved = applySwipe(hinted, 0, 0, 'right').state;
     expect(moved.hinted).toBe(true);
     expect(undo(moved).hinted).toBe(true);
     expect(restart(moved).hinted).toBe(false);
-    expect(starsOf(applySwipe(applySwipe(restart(moved), 0, 0, 'right').state, 0, 2, 'right').state)).toBe(3);
+    expect(starsOf(applySwipe(applySwipe(restart(moved), 0, 0, 'right').state, 0, 1, 'right').state)).toBe(3);
   });
 });
 

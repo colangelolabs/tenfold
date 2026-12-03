@@ -1,7 +1,7 @@
 import './style.css';
 import { isMuted, playClear, playMove, playWin, toggleMuted, unlockAudio } from './audio.ts';
 import { CONFIG } from './config.ts';
-import { type Board, cellAt, type Dir, isTile, type Level, levelKey, STONE, stoneCount, tileCount } from './engine/board.ts';
+import { type Board, cellAt, type Dir, EMPTY, type Level, levelKey, type Pos, stoneCount, tileCount, wallCount } from './engine/board.ts';
 import { dailyIndex, dailyStreak, msUntilNextDaily, utcDate } from './engine/daily.ts';
 import { applySwipe, type GameState, isWon, markHinted, previewSwipe, restart, starsFor, starsOf, startLevel, swipeCount, undo } from './engine/game.ts';
 import { RULES } from './engine/rules.ts';
@@ -15,7 +15,7 @@ import { levelState, nextLevel, recordDaily, recordSolve } from './progress.ts';
 import { BoardView } from './render.ts';
 import { resultText, shareResult } from './share.ts';
 import { dropLegacyScores, loadProgress, saveProgress } from './storage.ts';
-import { clockText, hintCostText, hintMoveText, outcomeText, plural, starsText, streakText } from './text.ts';
+import { cellText, clockText, hintCostText, hintMoveText, outcomeText, plural, starsText, streakText } from './text.ts';
 
 type Mode = { readonly kind: 'level'; readonly number: number } | { readonly kind: 'daily'; readonly date: string };
 
@@ -74,7 +74,7 @@ const input = attachInput(els.board, els.grid, {
   onSwipe: (row, col, dir) => void handleSwipe(row, col, dir),
   onCursor: (row, col) => {
     view.setCursor(row, col);
-    if (session) announce(cellText(session.state, row, col));
+    if (session) announce(`Row ${row + 1}, column ${col + 1}: ${cellText(cellAt(session.state.board, row, col))}.`);
   },
   onCommand: runCommand,
 });
@@ -110,11 +110,6 @@ function savedStars(mode: Mode): number | undefined {
 
 function announce(text: string): void {
   els.live.textContent = text;
-}
-
-function cellText(state: GameState, row: number, col: number): string {
-  const cell = cellAt(state.board, row, col);
-  return `Row ${row + 1}, column ${col + 1}: ${cell === STONE ? 'stone' : isTile(cell) ? `tile ${cell}` : 'empty'}.`;
 }
 
 function showScreen(name: 'levels' | 'game'): void {
@@ -231,11 +226,11 @@ function redraw(current: Session, message: string): void {
   view.setGuide(move ? { from: { row: move.row, col: move.col }, dir: move.dir } : null);
   renderHud(current);
   renderNote(current);
-  const tiles = plural(tileCount(state.board), 'tile');
-  const stones = stoneCount(state.board);
+  const [stones, walls] = [stoneCount(state.board), wallCount(state.board)];
+  const contents = [plural(tileCount(state.board), 'tile'), stones > 0 && plural(stones, 'stone'), walls > 0 && plural(walls, 'wall')].filter(Boolean);
   els.board.setAttribute(
     'aria-label',
-    `${titleOf(current.mode)} board, ${state.board.rows} rows by ${state.board.cols} columns, ${tiles}${stones ? ` and ${plural(stones, 'stone')}` : ''}. Arrow keys move the selection, Shift with an arrow key swipes it.`,
+    `${titleOf(current.mode)} board, ${state.board.rows} rows by ${state.board.cols} columns, ${contents.join(', ')}. Arrow keys move the selection, Shift with an arrow key swipes it.`,
   );
   announce(`${message} ${plural(swipeCount(state), 'swipe')}, par ${level.par}.`);
 }
@@ -279,6 +274,9 @@ async function stuckCheck(current: Session, token: number): Promise<boolean> {
   }
 }
 
+/** A board with the tile at `from` taken off, as it looks once that tile has travelled away. */
+const without = (board: Board, from: Pos): Board => ({ ...board, cells: board.cells.map((cell, i) => (i === from.row * board.cols + from.col ? EMPTY : cell)) });
+
 /** Plays a swipe on the board; stops early if the board changed meanwhile. */
 async function animate(outcome: Outcome, before: Board, after: Board, token: number, chain: number): Promise<void> {
   const step = stepMs();
@@ -286,18 +284,25 @@ async function animate(outcome: Outcome, before: Board, after: Board, token: num
     playMove();
     view.setBoard(after, { slide: outcome });
     await sleep(step);
-  } else if (outcome.kind === 'merge') {
+  } else if (outcome.kind === 'clear') {
+    let shown = before;
+    if (outcome.slid) {
+      playMove();
+      view.setBoard(before, { into: outcome });
+      await sleep(step / 2);
+      shown = without(before, outcome.from);
+    }
+    playClear(chain);
+    buzz('clear');
+    view.setBoard(shown, { pop: [...(outcome.slid ? [] : [outcome.from]), outcome.to, ...outcome.broken] });
+    await sleep(step);
+    if (token === epoch) view.setBoard(after, { thaw: outcome.thawed });
+  } else if (outcome.kind !== 'refused') {
     playMove();
     view.setBoard(before, { into: outcome });
     await sleep(step / 2);
     if (token === epoch) view.setBoard(after, { bump: [outcome.to] });
     await sleep(step / 2);
-  } else if (outcome.kind === 'clear') {
-    playClear(chain);
-    buzz('clear');
-    view.setBoard(before, { pop: [outcome.from, outcome.to, ...outcome.broken] });
-    await sleep(step);
-    if (token === epoch) view.setBoard(after);
   }
 }
 

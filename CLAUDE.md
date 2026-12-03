@@ -1,6 +1,6 @@
 # Tenfold
 
-A number puzzle for phones and desktops, written in TypeScript: swipe tiles together until every pair makes ten, across 100 levels and a daily. It installs as an app and plays offline.
+A number puzzle for phones and desktops, written in TypeScript: swipe tiles together to make ten and clear the board, across 100 levels and a daily. It installs as an app and plays offline.
 
 ```sh
 npm ci                # install
