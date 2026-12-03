@@ -48,4 +48,25 @@ export const RULES = {
     steerStep: 0.015,
     steerMin: 0,
   },
+  /** Cascade: tap touching tiles of one number to merge them into the next; groups of three merge by themselves. */
+  cascade: {
+    rows: 7,
+    cols: 7,
+    /** Tiles a tapped group needs, and tiles a group needs to merge by itself after a fall. */
+    tapGroupMin: 2,
+    chainGroupMin: 3,
+    /** Most settling rounds after one tap; a guard, never reached in play. */
+    maxRounds: 100,
+    /** Score a burst adds, on top of the merges. */
+    burstBonus: 100,
+    /**
+     * A new tile is a number from 1 up to a ceiling: the highest number made
+     * minus `ceilBelow`, held between `ceilMin` and `ceilMax`. Number n is drawn
+     * by `weights[n - 1]`.
+     */
+    ceilBelow: 0,
+    ceilMin: 4,
+    ceilMax: 9,
+    weights: [5, 4, 3, 3, 2, 2, 2, 2, 2],
+  },
 } as const;

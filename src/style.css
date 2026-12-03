@@ -103,6 +103,7 @@ button:focus-visible,
 .modes {
   width: 100%;
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
 }
@@ -113,15 +114,18 @@ button:focus-visible,
 }
 
 #daily {
-  flex: 1;
+  flex: 1 1 100%;
 }
 
-#flow {
-  min-width: 96px;
+#flow,
+#cascade {
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 #daily,
-#flow {
+#flow,
+#cascade {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -254,6 +258,7 @@ button:focus-visible,
   cursor: grab;
   /* Keeps the tiles' and arrows' z-index inside the board, below the dialog. */
   isolation: isolate;
+  position: relative;
 }
 
 .grid {
@@ -733,4 +738,154 @@ button:focus-visible,
 
 body:has(.update-bar:not([hidden])) .screen {
   padding-bottom: calc(max(12px, env(safe-area-inset-bottom)) + 68px);
+}
+
+/* Cascade */
+#cascade-stats {
+  gap: 6px;
+}
+
+#cascade-stats .stat {
+  flex: 0.8;
+  padding: 6px 4px;
+}
+
+#cascade-stats .stat:nth-child(-n + 2) {
+  flex: 1.5;
+}
+
+#cascade-stats .label {
+  font-size: 0.65rem;
+  letter-spacing: 0.04em;
+}
+
+#cascade-stats .value {
+  font-size: 1.3rem;
+}
+
+.board[data-mode='cascade'] {
+  --board: min(calc(100vw - 24px), 60vh);
+  --gap: 4px;
+  cursor: pointer;
+}
+
+/* Tiles dropping in from above show only inside the board's panel. */
+.board[data-mode='cascade'] .grid {
+  clip-path: inset(calc(var(--pad) * -1));
+}
+
+.board[data-mode='cascade'] .tile {
+  transition: opacity 100ms, transform 100ms, filter 100ms;
+}
+
+.cell[data-lone] .tile {
+  filter: saturate(0.55) brightness(0.82);
+}
+
+.cell[data-tell] .tile {
+  filter: brightness(1.25);
+  box-shadow: 0 0 0 3px #fff;
+  animation: pulse 0.2s ease-in-out infinite alternate;
+}
+
+.cell[data-ten] .tile,
+.ghost[data-ten] {
+  box-shadow:
+    0 0 0 3px #fff,
+    0 0 18px 6px var(--accent);
+  animation: ten-glow 0.3s ease-in-out infinite alternate;
+}
+
+.board[data-hold] .cell:not([data-hold]) .tile {
+  opacity: 0.4;
+}
+
+.cell[data-hold] .tile {
+  filter: none;
+  box-shadow: 0 0 0 3px var(--accent);
+  transform: scale(1.06);
+}
+
+.cell[data-hold='target'] .badge {
+  display: flex;
+  background: rgb(255 255 255 / 0.9);
+  color: #0b1226;
+  box-shadow: 0 0 0 3px var(--accent);
+}
+
+.fx-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.ghost {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  font-weight: 800;
+  font-size: calc(var(--cell) * 0.46);
+  font-variant-numeric: tabular-nums;
+  color: #0b1226;
+  background: hsl(var(--hue, 200) 75% 72%);
+}
+
+.float {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: calc(var(--cell) * 0.34);
+  color: #fff;
+  text-shadow:
+    0 1px 3px #0b1226,
+    0 0 6px #0b1226;
+  white-space: nowrap;
+}
+
+.float.big {
+  font-size: calc(var(--cell) * 0.5);
+  color: var(--accent);
+}
+
+.flash {
+  position: absolute;
+  border-radius: 12px;
+  background: linear-gradient(90deg, transparent 0 35%, rgb(255 255 255 / 0.95) 50%, transparent 65% 100%) 100% 0 / 300% 100%;
+  mix-blend-mode: screen;
+}
+
+.chain-call {
+  position: absolute;
+  z-index: 6;
+  left: 50%;
+  top: -16px;
+  transform: translateX(-50%);
+  padding: 2px 16px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #14213d;
+  font-weight: 800;
+  font-size: calc(0.95rem + var(--link, 2) * 0.06rem);
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.45);
+}
+
+@keyframes ten-glow {
+  to {
+    filter: brightness(1.3);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cell[data-tell] .tile,
+  .cell[data-ten] .tile,
+  .ghost[data-ten] {
+    animation: none;
+  }
 }

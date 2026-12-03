@@ -29,7 +29,7 @@ export interface Preview {
 }
 
 const EFFECT_CLASSES = ['fx-pop', 'fx-into', 'fx-slide', 'fx-bump', 'fx-thaw', 'fx-drop', 'fx-shake'];
-const HUE_STEP = 47;
+export const HUE_STEP = 47;
 
 /** The look of a cell's contents: the kind that styles it and the text on its tile. */
 function look(cell: number): { kind: string; text: string } {

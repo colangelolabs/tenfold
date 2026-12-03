@@ -1,7 +1,9 @@
 import './style.css';
 import { isMuted, playClear, playMove, playWin, toggleMuted, unlockAudio } from './audio.ts';
+import { CascadeView } from './cascade-view.ts';
 import { CONFIG } from './config.ts';
 import { type Board, cellAt, type Dir, EMPTY, type Level, levelKey, type Pos, stoneCount, tileCount, wallCount } from './engine/board.ts';
+import { applyTap, type CascadeState, groupAt, nextNumber, startCascade } from './engine/cascade.ts';
 import { dailyIndex, dailyStreak, msUntilNextDaily, utcDate } from './engine/daily.ts';
 import { applyFlowSwipe, type FlowState, flowGoal, roundToRecord, startFlow } from './engine/flow.ts';
 import { applySwipe, type GameState, isWon, markHinted, restart, starsFor, starsOf, startLevel, swipeCount, undo } from './engine/game.ts';
@@ -16,7 +18,7 @@ import { levelState, nextLevel, recordDaily, recordFlow, recordSolve } from './p
 import { BoardView } from './render.ts';
 import { resultText, shareResult } from './share.ts';
 import { dropLegacyScores, loadProgress, saveProgress } from './storage.ts';
-import { cellText, clockText, dropText, flowTotalsText, hintCostText, hintMoveText, lineUnder, outcomeText, plural, roundNoticeText, starsText, streakText } from './text.ts';
+import { CASCADE_RULES, cascadeTapText, cascadeTotalsText, cellText, clockText, dropText, flowTotalsText, hintCostText, hintMoveText, lineUnder, outcomeText, plural, roundNoticeText, starsText, streakText } from './text.ts';
 import { checkDue, createUpdateState, stampText } from './update.ts';
 import type { UpdateAction } from './update.ts';
 
@@ -44,6 +46,7 @@ const els = {
   daily: $('daily'),
   dailyNext: $('daily-next'),
   flow: $('flow'),
+  cascade: $('cascade'),
   game: $('game'),
   board: $('board'),
   grid: $('grid'),
@@ -57,6 +60,11 @@ const els = {
   flowTens: $('flow-tens'),
   flowBest: $('flow-best'),
   flowNotice: $('flow-notice'),
+  cascadeStats: $('cascade-stats'),
+  cascadeScore: $('cascade-score'),
+  cascadeBest: $('cascade-best'),
+  cascadeTens: $('cascade-tens'),
+  cascadeHighest: $('cascade-highest'),
   hint: $('hint'),
   note: $('note'),
   showHint: $('show-hint'),
@@ -74,6 +82,7 @@ const els = {
   share: $('share'),
   shareStatus: $('share-status'),
   lost: $('lost'),
+  lostTitle: $('lost-title'),
   lostRound: $('lost-round'),
   lostSummary: $('lost-summary'),
   lostBest: $('lost-best'),
@@ -85,13 +94,26 @@ const els = {
 
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const view = new BoardView(els.board, els.grid);
+const cascadeView = new CascadeView(els.board, els.grid, () => reducedMotion.matches);
 const input = attachInput(els.board, els.grid, {
   enabled: () => playing() !== null && !busy && dialog === null,
   onPreview: (from, dir) => {
     const board = playing();
     view.setPreview(board && dir ? { from, dir, outcome: outcomeOf(board, from.row, from.col, dir) } : null);
   },
-  onSwipe: (row, col, dir) => void (flow ? handleFlowSwipe(row, col, dir) : handleSwipe(row, col, dir)),
+  onSwipe: (row, col, dir) => {
+    if (cascade) return;
+    void (flow ? handleFlowSwipe(row, col, dir) : handleSwipe(row, col, dir));
+  },
+  tapMode: () => cascade !== null,
+  onHold: (hold) => {
+    const board = cascade?.board;
+    const group = board && hold ? groupAt(board, hold.from) : [];
+    const over = hold?.over;
+    const live = board && hold && over && group.length >= RULES.cascade.tapGroupMin && group.some((pos) => pos.row === over.row && pos.col === over.col);
+    cascadeView.hold(live ? group : null, hold?.from, live ? nextNumber(cellAt(board, hold.from.row, hold.from.col)) : undefined);
+  },
+  onTap: (from, over) => void handleCascadeTap(from, over),
   onCursor: (row, col) => {
     view.setCursor(row, col);
     const board = playing();
@@ -106,6 +128,10 @@ let session: Session | null = null;
 let flow: FlowState | null = null;
 /** The best Flow round saved when the run began. */
 let flowStartBest = 0;
+/** The Cascade run in play, and the session's best score (kept in memory only). */
+let cascade: CascadeState | null = null;
+let cascadeBest = 0;
+let cascadeStartBest = 0;
 let noticeTimer: number | undefined;
 let lastNumber = 1;
 /** Bumped whenever the board changes under an animation, a stuck check or a hint search, so a late one gives up. */
@@ -121,7 +147,7 @@ let dialog: HTMLElement | null = null;
 const updates = createUpdateState('serviceWorker' in navigator && navigator.serviceWorker.controller !== null);
 
 /** The board in play, a level's or a Flow run's. */
-const playing = (): Board | null => session?.state.board ?? flow?.board ?? null;
+const playing = (): Board | null => session?.state.board ?? flow?.board ?? cascade?.board ?? null;
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const stepMs = () => (reducedMotion.matches ? CONFIG.stepMs / 3 : CONFIG.stepMs);
@@ -229,9 +255,20 @@ function renderFlow(): void {
   els.flow.setAttribute('aria-label', progress.flowBest > 0 ? `Flow, best round ${progress.flowBest}` : 'Flow');
 }
 
+function renderCascade(): void {
+  const title = document.createElement('span');
+  title.textContent = 'Cascade';
+  const best = document.createElement('span');
+  best.className = 'streak';
+  best.textContent = cascadeBest > 0 ? `Best ${cascadeBest}` : '';
+  els.cascade.replaceChildren(title, best);
+  els.cascade.setAttribute('aria-label', cascadeBest > 0 ? `Cascade, best score ${cascadeBest}` : 'Cascade');
+}
+
 function renderLevels(): void {
   renderDaily();
   renderFlow();
+  renderCascade();
   els.levelGrid.replaceChildren(...LEVELS.map((_, index) => levelButton(index + 1)));
 }
 
@@ -247,6 +284,8 @@ function takeUpdate(action: UpdateAction): void {
 function showLevels(): void {
   session = null;
   flow = null;
+  cascade = null;
+  cascadeView.clearFx();
   clearTimeout(noticeTimer);
   busy = false;
   epoch++;
@@ -293,17 +332,20 @@ function redraw(current: Session, message: string): void {
   announce(`${message} ${plural(swipeCount(state), 'swipe')}, par ${level.par}.`);
 }
 
-/** Shows the game screen's parts for a level or for Flow. */
-function setFlowScreen(on: boolean): void {
+/** Shows the game screen's parts for a level, for Flow or for Cascade. */
+function setPlayScreen(kind: 'level' | 'flow' | 'cascade'): void {
   clearTimeout(noticeTimer);
   els.flowNotice.textContent = '';
-  els.levelStats.hidden = on;
-  els.flowStats.hidden = !on;
-  els.flowNotice.hidden = !on;
-  els.undo.hidden = on;
-  els.showHint.hidden = on;
+  els.levelStats.hidden = kind !== 'level';
+  els.flowStats.hidden = kind !== 'flow';
+  els.cascadeStats.hidden = kind !== 'cascade';
+  els.flowNotice.hidden = kind !== 'flow';
+  els.undo.hidden = kind !== 'level';
+  els.showHint.hidden = kind !== 'level';
   els.hint.hidden = true;
   els.note.hidden = true;
+  if (kind === 'cascade') els.board.dataset.mode = 'cascade';
+  else delete els.board.dataset.mode;
 }
 
 function startSession(mode: Mode): void {
@@ -312,7 +354,8 @@ function startSession(mode: Mode): void {
   const state = startLevel(level);
   session = { mode, level, state, startBest: bestOf(mode), dead: new Set() };
   flow = null;
-  setFlowScreen(false);
+  cascade = null;
+  setPlayScreen('level');
   busy = false;
   epoch++;
   clearChain = 0;
@@ -353,6 +396,7 @@ function redrawFlow(state: FlowState, message: string, drop?: Pos): void {
 /** Starts a new Flow run from a fresh seed. */
 function beginFlow(): void {
   session = null;
+  cascade = null;
   flow = startFlow(crypto.getRandomValues(new Uint32Array(1))[0]);
   flowStartBest = progress.flowBest;
   busy = false;
@@ -361,7 +405,7 @@ function beginFlow(): void {
   closeDialogs();
   els.stuck.hidden = true;
   showScreen('game');
-  setFlowScreen(true);
+  setPlayScreen('flow');
   els.title.textContent = 'Flow';
   view.setSize(flow.board.rows, flow.board.cols);
   input.setSize(flow.board.rows, flow.board.cols);
@@ -385,6 +429,7 @@ function showNotice(text: string): void {
 }
 
 function showLost(state: FlowState): void {
+  els.lostTitle.textContent = 'Board full';
   els.lostRound.textContent = `Round ${state.round}`;
   els.lostSummary.textContent = flowTotalsText(state.totalTens, state.swipes);
   els.lostBest.textContent = state.round > flowStartBest ? 'New best round!' : `Best round: ${progress.flowBest}`;
@@ -428,6 +473,96 @@ async function handleFlowSwipe(row: number, col: number, dir: Dir): Promise<void
   if (state.over) {
     await sleep(stepMs());
     if (token === epoch) showLost(state);
+  }
+}
+
+function showCascadeScore(score: number): void {
+  els.cascadeScore.textContent = String(score);
+  els.cascadeBest.textContent = cascadeBest > 0 || score > 0 ? String(Math.max(cascadeBest, score)) : '-';
+}
+
+function renderCascadeHud(state: CascadeState): void {
+  showCascadeScore(state.score);
+  els.cascadeTens.textContent = String(state.tens);
+  els.cascadeHighest.textContent = state.highest > 0 ? String(state.highest) : '-';
+}
+
+/** Starts a new Cascade run from a fresh seed. */
+function beginCascade(): void {
+  session = null;
+  flow = null;
+  cascade = startCascade(crypto.getRandomValues(new Uint32Array(1))[0]);
+  cascadeStartBest = cascadeBest;
+  busy = false;
+  epoch++;
+  closeDialogs();
+  els.stuck.hidden = true;
+  showScreen('game');
+  setPlayScreen('cascade');
+  els.title.textContent = 'Cascade';
+  els.hint.textContent = CASCADE_RULES;
+  els.hint.hidden = false;
+  cascadeView.setSize(cascade.board.rows, cascade.board.cols);
+  cascadeView.setBoard(cascade.board);
+  input.setSize(cascade.board.rows, cascade.board.cols);
+  input.resetCursor();
+  renderCascadeHud(cascade);
+  els.board.setAttribute('aria-label', `Cascade board, ${cascade.board.rows} rows by ${cascade.board.cols} columns. ${CASCADE_RULES}`);
+  announce('Cascade.');
+  els.board.focus({ preventScroll: true });
+}
+
+function showCascadeLost(state: CascadeState): void {
+  const record = state.score > cascadeStartBest;
+  cascadeBest = Math.max(cascadeBest, state.score);
+  els.lostTitle.textContent = 'No groups left';
+  els.lostRound.textContent = String(state.score);
+  els.lostSummary.textContent = cascadeTotalsText(state.tens, state.highest, state.longest);
+  els.lostBest.textContent = record ? 'New best score!' : `Best score: ${cascadeBest}`;
+  announce(`No groups left. Score ${state.score}. ${cascadeTotalsText(state.tens, state.highest, state.longest)}`);
+  openDialog(els.lost, els.lostAgain);
+}
+
+/** Plays a tap on a Cascade tile, if the pointer was lifted over the group it pressed. Taps while a settling plays are ignored. */
+async function handleCascadeTap(from: Pos, over: Pos | null): Promise<void> {
+  const current = cascade;
+  if (!current || busy || dialog || !over) return;
+  if (!groupAt(current.board, from).some((pos) => pos.row === over.row && pos.col === over.col)) return;
+  const step = applyTap(current, from);
+  if (step.refused) {
+    cascadeView.shake(from);
+    buzz('refused');
+    announce('Refused: no touching tile has the same number.');
+    return;
+  }
+  cascade = step.state;
+  const token = ++epoch;
+  busy = true;
+  cascadeView.hold(null);
+  let shown = current.score;
+  await cascadeView.play(step, current.board, {
+    alive: () => token === epoch,
+    onMerge: (link, merges) => {
+      playClear(link - 1);
+      if (link === 1) buzz('clear');
+      shown += merges.reduce((sum, merge) => sum + merge.gained, 0);
+      showCascadeScore(shown);
+    },
+    onBurst: (gained) => {
+      playWin();
+      buzz('clear');
+      shown += gained;
+      showCascadeScore(shown);
+    },
+  });
+  if (token !== epoch) return;
+  const state = step.state;
+  renderCascadeHud(state);
+  announce(cascadeTapText(state.highest, step.links, step.gained, state.score));
+  busy = state.over;
+  if (state.over) {
+    await sleep(stepMs());
+    if (token === epoch) showCascadeLost(state);
   }
 }
 
@@ -612,9 +747,11 @@ function runCommand(command: Command): void {
     renderMute();
     return;
   }
-  if (!session && !flow) return;
+  if (!session && !flow && !cascade) return;
   if (command === 'back') showLevels();
-  else if (flow) {
+  else if (cascade) {
+    if (command === 'restart') beginCascade();
+  } else if (flow) {
     if (command === 'restart') beginFlow();
   } else if (command === 'hint') void showHint();
   else rewind(command === 'undo' ? undo : restart);
@@ -645,7 +782,8 @@ function wireUp(): void {
 
   els.daily.addEventListener('click', () => startSession({ kind: 'daily', date: utcDate(new Date()) }));
   els.flow.addEventListener('click', beginFlow);
-  els.lostAgain.addEventListener('click', beginFlow);
+  els.cascade.addEventListener('click', beginCascade);
+  els.lostAgain.addEventListener('click', () => (cascade ? beginCascade() : beginFlow()));
   $('lost-levels').addEventListener('click', showLevels);
   $('back').addEventListener('click', showLevels);
   $('win-levels').addEventListener('click', showLevels);

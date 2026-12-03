@@ -86,3 +86,14 @@ export const dropText = (digit: number, row: number, col: number): string => `Ne
 
 /** What a Flow run made in all: its tens and its swipes. */
 export const flowTotalsText = (totalTens: number, swipes: number): string => `${plural(totalTens, 'ten')} in ${plural(swipes, 'swipe')}.`;
+
+/** The one rules line under Cascade's board. */
+export const CASCADE_RULES = 'Tap touching tiles of the same number to merge them into the next. Threes merge by themselves. Make a 10 to clear a row.';
+
+/** What a Cascade run made in all, for the end dialog and a screen reader. */
+export const cascadeTotalsText = (tens: number, highest: number, longest: number): string =>
+  `${plural(tens, 'ten')} made. Highest number ${highest > 0 ? highest : '-'}. Longest chain ${longest}.`;
+
+/** A sentence for a screen reader about what a Cascade tap did. */
+export const cascadeTapText = (highest: number, links: number, gained: number, score: number): string =>
+  `Merged${highest > 0 ? ` up to ${highest}` : ''}${links > 1 ? `, chain of ${links}` : ''}. ${gained} points, score ${score}.`;

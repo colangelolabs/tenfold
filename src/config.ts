@@ -16,6 +16,25 @@ export const CONFIG = {
   starLandMs: 280,
   /** How long the notice after a Flow round stays on screen. */
   flowNoticeMs: 3000,
+  /** Cascade's settling, in milliseconds. */
+  cascade: {
+    /** The beat before a chain link: the groups about to merge glow this long. */
+    beatMs: 180,
+    /** A group's tiles flying into the landing cell, and the new tile's pop. */
+    flyMs: 120,
+    popMs: 200,
+    /** A fall and the refill dropping in with it. */
+    fallMs: 230,
+    /** A ten glows this long before its row bursts, and the burst's sweep. */
+    tenHoldMs: 300,
+    burstMs: 420,
+    /** Each chain link's beat, flight and fall take this fraction of the last link's, down to `speedFloor`. */
+    linkSpeedUp: 0.82,
+    speedFloor: 0.35,
+    /** How long the chain callout stays after the last link, and a score floats up. */
+    calloutMs: 700,
+    floatMs: 800,
+  },
   /** Shortest time between checks for a new version when the page returns to view. */
   updateCheckMs: 5 * 60 * 1000,
   /** Vibration patterns in milliseconds, on phones that have it. */
