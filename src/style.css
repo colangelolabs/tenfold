@@ -103,6 +103,7 @@ button:focus-visible,
 .modes {
   width: 100%;
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
 }
@@ -113,15 +114,18 @@ button:focus-visible,
 }
 
 #daily {
-  flex: 1;
+  flex: 1 1 100%;
 }
 
-#flow {
+#flow,
+#tumble {
+  flex: 1;
   min-width: 96px;
 }
 
 #daily,
-#flow {
+#flow,
+#tumble {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -239,6 +243,57 @@ button:focus-visible,
 /* Wide enough for "109 / 110", so the board never shifts as the count grows. */
 #flow-stats .stat:nth-child(2) {
   flex: 1.7;
+}
+
+#tumble-stats {
+  gap: 6px;
+}
+
+#tumble-stats .stat {
+  padding: 6px 4px;
+}
+
+#tumble-stats .stat:first-child {
+  flex: 1.5;
+}
+
+#tumble-stats .value {
+  font-size: 1.3rem;
+}
+
+.chip {
+  min-width: 2rem;
+  height: 2rem;
+  line-height: 2rem;
+  border-radius: 50%;
+  text-align: center;
+  font-weight: 800;
+  font-size: 1.1rem;
+  color: #0b1226;
+  background: hsl(var(--hue, 200) 75% 72%);
+  box-shadow: inset 0 0 0 2px hsl(var(--hue, 200) 55% 38%);
+}
+
+#tumble-rules {
+  max-width: 60ch;
+  font-size: 0.85rem;
+}
+
+.jar {
+  height: clamp(300px, calc(100dvh - 300px), 680px);
+  aspect-ratio: 100 / 176;
+  max-width: 100%;
+}
+
+.jar canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 16px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
 }
 
 .board {
