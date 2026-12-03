@@ -13,7 +13,7 @@ import { mechanicsOf, plainPar } from './helpers.ts';
 /** Distinct boards the plain search may see per level, and the levels of each kind it must finish for the check to count. */
 const PAR_SEARCH_CAP = 20_000;
 /** The cap for the fixed finale levels, which the usual cap leaves undecided. */
-const FINALE_SEARCH_CAP = 3_000_000;
+const FINALE_SEARCH_CAP = 4_000_000;
 const MIN_PAR_COVERED = { plain: 15, walls: 45, stones: 25, frozen: 20, wild: 15, doubling: 10 };
 
 const shipped = [...LEVELS.map((level, i) => ({ level, name: `level ${i + 1}` })), ...DAILY_POOL.map((level, i) => ({ level, name: `daily ${i + 1}` }))];
@@ -57,7 +57,7 @@ describe('the shipped levels', () => {
   }, 60_000);
 
   it('have the par a plain search finds on finale levels it cannot finish at the usual cap', () => {
-    for (const [number, par] of [[91, 9], [93, 9]] as const) {
+    for (const [number, par] of [[91, 9], [93, 9], [95, 10]] as const) {
       const level = LEVELS[number - 1];
       expect(level?.par, `level ${number}`).toBe(par);
       expect(plainPar(parseBoard(level?.rows ?? []), FINALE_SEARCH_CAP), `level ${number}`).toBe(par);
@@ -82,7 +82,7 @@ describe('the shipped levels', () => {
       if (board.cells.includes(STONE)) {
         seen.stones++;
         const bare = solve(without(board, STONE));
-        expect(bare.status, name).toBe('solved');
+        expect(bare.status, name).not.toBe('unknown');
         if (bare.status === 'solved') expect(bare.moves.length, `${name} without stones`).not.toBe(level.par);
       }
       for (const [kind, mechanic] of [[WILD, 'wild'], [DOUBLER, 'doubling']] as const) {

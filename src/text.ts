@@ -59,16 +59,21 @@ export const hintCostText = (cap: number): string => `Hint used: ${plural(cap, '
 /** What a hint's arrow asks for, for a screen reader. */
 export const hintMoveText = (row: number, col: number, dir: Dir): string => `Hint: swipe row ${row + 1}, column ${col + 1} ${dir}.`;
 
-/** The special pieces, in the order the levels introduce them, each with what it does in a few words. */
+/** The special pieces, in the order the levels introduce them, each named as a screen reader hears it, with its one rule. */
 const PIECES: readonly { readonly has: (cell: number) => boolean; readonly text: string }[] = [
-  { has: (cell) => cell === STONE, text: 'Stone: blocks the way and breaks when a pair clears beside it. It may stay.' },
-  { has: isFrozen, text: 'Frozen: thaws when a pair clears beside it, then clear it too.' },
-  { has: (cell) => cell === WILD, text: 'Star: clears with any one tile, or stays unused.' },
-  { has: (cell) => cell === DOUBLER, text: '×2: doubles the tile it meets, or clears with a 5. It may stay.' },
+  { has: (cell) => cell === STONE, text: 'Stone: breaks by a clear.' },
+  { has: isFrozen, text: 'Frozen: thaws by a clear.' },
+  { has: (cell) => cell === WILD, text: 'Wild (★): clears with a digit or wild.' },
+  { has: (cell) => cell === DOUBLER, text: 'Doubling (×2): doubles 1 to 4, clears 5.' },
 ];
 
-/** One line naming each special piece a board holds and what it does; empty for a board with none. */
-export const legendText = (board: Board): string => PIECES.filter(({ has }) => board.cells.some(has)).map(({ text }) => text).join(' ');
+const LEGEND_END = 'Only numbers must clear.';
+
+/** The short legend of a board's special pieces, one rule each, ending with what must be cleared; empty for a board with none. */
+export function legendText(board: Board): string {
+  const rules = PIECES.filter(({ has }) => board.cells.some(has)).map(({ text }) => text);
+  return rules.length === 0 ? '' : [...rules, LEGEND_END].join(' ');
+}
 
 /** The line under a level's board: its own hint, else the legend of the special pieces it holds. */
 export const lineUnder = (level: Level, board: Board): string => level.hint ?? legendText(board);

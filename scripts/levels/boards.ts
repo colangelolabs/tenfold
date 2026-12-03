@@ -146,14 +146,14 @@ const without = (board: Board, kind: number): Board => ({ ...board, cells: board
  * Why a piece the board holds does nothing, or null when each matters. A win
  * leaves stones, wild tiles and doubling tiles standing, so a piece is kept only
  * when the board plays differently without it: all its stones taken off change
- * the par (they block or stop something the shortest solution meets), and the
+ * the par or leave it unwinnable (they block or stop something the shortest solution meets), and the
  * board cannot be won with all its wild tiles, or all its doubling tiles, taken off.
  */
 function uselessPiece(board: Board, par: number): string | null {
   if (board.cells.includes(STONE)) {
     const bare = solve(without(board, STONE), PARAMS.search.maxEffort);
-    if (bare.status !== 'solved') return `not solved without stones (${bare.status})`;
-    if (bare.moves.length === par) return 'stones change nothing';
+    if (bare.status === 'unknown') return 'not decided without stones';
+    if (bare.status === 'solved' && bare.moves.length === par) return 'stones change nothing';
   }
   for (const [kind, name] of [[WILD, 'wild'], [DOUBLER, 'doubling']] as const) {
     if (!board.cells.includes(kind)) continue;

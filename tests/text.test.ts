@@ -5,40 +5,52 @@ import { parseBoard } from '../src/engine/board.ts';
 import { legendText, lineUnder } from '../src/text.ts';
 import { board, mechanicsOf } from './helpers.ts';
 
+/** The longest legend that fits under the board without pushing the buttons off a small phone. */
+const MAX_LEGEND_LENGTH = 130;
+
 describe('legendText', () => {
-  it('names a stone, a frozen tile, a wild tile and a doubling tile, each in its own words', () => {
+  it('names a stone, a frozen tile, a wild tile and a doubling tile as a screen reader does', () => {
     expect(legendText(board('4#6'))).toMatch(/^Stone: /);
     expect(legendText(board('4a6'))).toMatch(/^Frozen: /);
-    expect(legendText(board('4*6'))).toMatch(/^Star: /);
-    expect(legendText(board('4D6'))).toMatch(/^×2: /);
+    expect(legendText(board('4*6'))).toMatch(/^Wild \(★\): /);
+    expect(legendText(board('4D6'))).toMatch(/^Doubling \(×2\): /);
   });
 
-  it('says a stone and an unused wild or doubling tile may stay', () => {
-    expect(legendText(board('#'))).toContain('may stay');
-    expect(legendText(board('*'))).toContain('unused');
-    expect(legendText(board('D'))).toContain('may stay');
+  it('states the rule of a wild and a doubling tile', () => {
+    expect(legendText(board('*'))).toContain('clears with a digit or wild.');
+    expect(legendText(board('D'))).toContain('doubles 1 to 4, clears 5.');
+  });
+
+  it('says once, at the end, that only numbers must clear', () => {
+    const text = legendText(board('#a*D', '#a*D'));
+    expect(text.endsWith(' Only numbers must clear.')).toBe(true);
+    expect(text.match(/Only numbers/g)).toHaveLength(1);
   });
 
   it('names every kind present once, in the order the levels introduce them', () => {
     const text = legendText(board('#a*D', '#a*D'));
     expect(text.match(/Stone:/g)).toHaveLength(1);
     expect(text.indexOf('Stone')).toBeLessThan(text.indexOf('Frozen'));
-    expect(text.indexOf('Frozen')).toBeLessThan(text.indexOf('Star'));
-    expect(text.indexOf('Star')).toBeLessThan(text.indexOf('×2'));
-    expect(legendText(board('*#'))).toBe(`${legendText(board('#'))} ${legendText(board('*'))}`);
+    expect(text.indexOf('Frozen')).toBeLessThan(text.indexOf('Wild'));
+    expect(text.indexOf('Wild')).toBeLessThan(text.indexOf('Doubling'));
   });
 
   it('names only the kinds present', () => {
     const text = legendText(board('#4', '6a'));
     expect(text).toContain('Stone');
     expect(text).toContain('Frozen');
-    expect(text).not.toContain('Star');
-    expect(text).not.toContain('×2');
+    expect(text).not.toContain('Wild');
+    expect(text).not.toContain('Doubling');
   });
 
   it('is empty for a plain board and for one with walls alone', () => {
     expect(legendText(board('46'))).toBe('');
     expect(legendText(board('4X6', '...'))).toBe('');
+  });
+
+  it('stays short on every shipped level and daily board', () => {
+    const longest = Math.max(...[...LEVELS, ...DAILY_POOL].map((level) => legendText(parseBoard(level.rows)).length));
+    expect(longest).toBeLessThanOrEqual(MAX_LEGEND_LENGTH);
   });
 });
 
