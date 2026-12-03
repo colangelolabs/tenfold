@@ -91,6 +91,11 @@ describe('lowerBound', () => {
     expect(lowerBound(board('X.'))).toBe(0);
   });
 
+  it('does not mix up boards whose tile counts differ only in a kind that holds more than 15', () => {
+    lowerBound(board('****', '****', '****', '****'));
+    expect(lowerBound(board('1*9'))).toBe(-1);
+  });
+
   it('is -1 for tiles that cannot split into tens and for stones with nothing to break them', () => {
     expect(lowerBound(board('1.1'))).toBe(-1);
     expect(lowerBound(board('#'))).toBe(-1);

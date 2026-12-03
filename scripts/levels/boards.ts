@@ -17,9 +17,6 @@ function drawDigits(tiles: number, rng: Rng): number[] {
   return digits;
 }
 
-/** The chance that a wall is drawn next to one already there. */
-const CLUSTER = 0.75;
-
 /** The cells (by index) of `count` walls on a board, the rest staying connected; each wall tends to sit near the last, so the board reads as a shape. */
 function drawWalls(rows: number, cols: number, count: number, rng: Rng): Set<number> {
   const walls = new Set<number>();
@@ -29,7 +26,7 @@ function drawWalls(rows: number, cols: number, count: number, rng: Rng): Set<num
     const options = Array.from({ length: rows * cols }, (_, i) => i).filter((i) => !walls.has(i) && isConnected(board(i)));
     if (options.length === 0) break;
     const near = options.filter(touches);
-    walls.add(rng.pick(near.length > 0 && rng.next() < CLUSTER ? near : options));
+    walls.add(rng.pick(near.length > 0 && rng.next() < PARAMS.wallCluster ? near : options));
   }
   return walls;
 }

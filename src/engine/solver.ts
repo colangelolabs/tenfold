@@ -104,7 +104,7 @@ const freeMemo = new Map<number, number>();
  * same tiles), so a swipe lowers it by at most 1.
  */
 function freePar(counts: number[]): number {
-  const key = counts.reduce((sum, count, kind) => sum + count * 16 ** kind, 0);
+  const key = countsKey(counts);
   let best = freeMemo.get(key);
   if (best !== undefined) return best;
   best = counts.some((count) => count > 0) ? Infinity : 0;

@@ -212,6 +212,8 @@ button:focus-visible,
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+  background: var(--panel);
+  border-radius: 16px;
   padding: var(--pad);
   cursor: grab;
 }
@@ -227,14 +229,13 @@ button:focus-visible,
   position: relative;
   border-radius: 12px;
   background: var(--slot);
-  /* Each cell carries its share of the board's panel, so a wall is a gap and the board reads as its shape. */
-  box-shadow: 0 0 0 var(--gap) var(--panel);
   display: flex;
 }
 
 .cell[data-kind='wall'] {
-  background: none;
-  box-shadow: none;
+  /* The page colour over the panel, spreading across the gaps and the board's padding, so a wall is a gap and the board reads as its shape. */
+  background: var(--bg);
+  box-shadow: 0 0 0 var(--gap) var(--bg);
 }
 
 .tile,

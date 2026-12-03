@@ -56,6 +56,8 @@ export interface Params {
   /** Daily levels are kept only within these difficulty scores (see `difficulty.ts`). */
   readonly dailyDifficulty: Range;
   readonly groupSizes: readonly number[];
+  /** The chance that a wall is drawn next to one already there. */
+  readonly wallCluster: number;
   readonly search: {
     readonly maxEffort: number;
     readonly minTrapShare: number;
@@ -162,6 +164,7 @@ export const PARAMS: Params = {
 
   /** Tile groups that sum to the target are built from this many tiles. */
   groupSizes: [2, 3, 4],
+  wallCluster: 0.75,
   search: {
     /** A level whose par takes more expanded states than this is dropped. */
     maxEffort: 5000,

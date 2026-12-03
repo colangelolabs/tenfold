@@ -11,6 +11,8 @@ import { mechanicsOf, plainPar } from './helpers.ts';
 
 /** Distinct boards the plain search may see per level, and the levels of each kind it must finish for the check to count. */
 const PAR_SEARCH_CAP = 20_000;
+/** The cap for the fixed finale levels, which the usual cap leaves undecided. */
+const FINALE_SEARCH_CAP = 3_000_000;
 const MIN_PAR_COVERED = { plain: 15, walls: 45, stones: 40, frozen: 20, wild: 15, doubling: 10 };
 
 const shipped = [...LEVELS.map((level, i) => ({ level, name: `level ${i + 1}` })), ...DAILY_POOL.map((level, i) => ({ level, name: `daily ${i + 1}` }))];
@@ -51,6 +53,14 @@ describe('the shipped levels', () => {
       for (const kind of kindsOf(level.rows)) covered[kind] = (covered[kind] ?? 0) + 1;
     }
     for (const [kind, least] of Object.entries(MIN_PAR_COVERED)) expect(covered[kind] ?? 0, kind).toBeGreaterThanOrEqual(least);
+  }, 60_000);
+
+  it('have the par a plain search finds on finale levels it cannot finish at the usual cap', () => {
+    for (const [number, par] of [[92, 8], [93, 9], [96, 10]] as const) {
+      const level = LEVELS[number - 1];
+      expect(level?.par, `level ${number}`).toBe(par);
+      expect(plainPar(parseBoard(level?.rows ?? []), FINALE_SEARCH_CAP), `level ${number}`).toBe(par);
+    }
   }, 60_000);
 
   it.each(shipped)('$name leaves no board one swipe in that the stuck check cannot decide', ({ level }) => {
