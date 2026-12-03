@@ -631,3 +631,19 @@ button:focus-visible,
     animation: none;
   }
 }
+
+.stamp {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.update-bar {
+  position: fixed;
+  left: 50%;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 10;
+  min-height: 44px;
+  font-size: 1rem;
+}
