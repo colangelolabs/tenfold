@@ -17,6 +17,8 @@ export interface Effects {
   bump?: readonly Pos[];
   /** Tiles that just thawed. */
   thaw?: readonly Pos[];
+  /** A tile that just dropped onto the board. */
+  drop?: readonly Pos[];
 }
 
 /** What an unfinished drag would do. */
@@ -26,7 +28,7 @@ export interface Preview {
   readonly outcome: Outcome;
 }
 
-const EFFECT_CLASSES = ['fx-pop', 'fx-into', 'fx-slide', 'fx-bump', 'fx-thaw', 'fx-shake'];
+const EFFECT_CLASSES = ['fx-pop', 'fx-into', 'fx-slide', 'fx-bump', 'fx-thaw', 'fx-drop', 'fx-shake'];
 const HUE_STEP = 47;
 
 /** The look of a cell's contents: the kind that styles it and the text on its tile. */
@@ -88,6 +90,7 @@ export class BoardView {
     for (const pos of effects.pop ?? []) marks[this.index(pos)].push('fx-pop');
     for (const pos of effects.bump ?? []) marks[this.index(pos)].push('fx-bump');
     for (const pos of effects.thaw ?? []) marks[this.index(pos)].push('fx-thaw');
+    for (const pos of effects.drop ?? []) marks[this.index(pos)].push('fx-drop');
     const offset = (at: Pos, from: Pos, to: Pos, name: string) => {
       marks[this.index(at)].push(name);
       this.tiles[this.index(at)].style.setProperty('--dx', String(from.col - to.col));

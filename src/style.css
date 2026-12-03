@@ -100,7 +100,28 @@ button:focus-visible,
   border-color: var(--muted);
 }
 
+.modes {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+.modes .primary {
+  min-width: 0;
+  padding: 0 14px;
+}
+
 #daily {
+  flex: 1;
+}
+
+#flow {
+  min-width: 96px;
+}
+
+#daily,
+#flow {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -108,7 +129,8 @@ button:focus-visible,
   gap: 2px;
 }
 
-.streak {
+.streak,
+.when {
   font-size: 0.85rem;
   font-weight: 600;
 }
@@ -203,6 +225,20 @@ button:focus-visible,
   font-size: 1.5rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+#flow-stats {
+  gap: 6px;
+}
+
+#flow-stats .stat {
+  padding: 6px 8px;
+}
+
+/* Wide enough for "109 / 110", so the board never shifts as the count grows. */
+#flow-stats .stat:nth-child(2) {
+  flex: 1.7;
 }
 
 .board {
@@ -443,8 +479,37 @@ button:focus-visible,
   animation: thaw calc(var(--step-ms) * 1.4) ease-out;
 }
 
+.fx-drop {
+  animation: drop calc(var(--step-ms) * 2) ease-out;
+}
+
 .fx-shake {
   animation: shake 240ms linear;
+}
+
+@keyframes drop {
+  from {
+    transform: scale(0.2);
+    opacity: 0;
+    box-shadow: 0 0 0 0 var(--accent);
+  }
+  55% {
+    transform: scale(1.15);
+    opacity: 1;
+    box-shadow: 0 0 0 6px var(--accent);
+  }
+  to {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+@keyframes drop-flash {
+  from {
+    box-shadow: 0 0 0 6px var(--accent);
+  }
+  to {
+    box-shadow: 0 0 0 0 transparent;
+  }
 }
 
 @keyframes bump {
@@ -530,6 +595,14 @@ button:focus-visible,
 .legend {
   text-align: center;
   font-size: 0.95rem;
+}
+
+.notice {
+  /* Holds its two lines, so a notice never moves the board or the buttons. */
+  min-height: 2.8em;
+  color: var(--accent);
+  font-weight: 600;
+  text-wrap: balance;
 }
 
 .overlay {
@@ -624,6 +697,10 @@ button:focus-visible,
 
   .fx-shake {
     animation-duration: 60ms;
+  }
+
+  .fx-drop {
+    animation: drop-flash 500ms ease-out;
   }
 
   .burst {

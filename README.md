@@ -1,6 +1,6 @@
 # Tenfold
 
-A number puzzle for phones and desktops: swipe tiles together to make ten and clear every number in as few swipes as you can. It has 100 levels and a daily, installs as an app and plays offline.
+A number puzzle for phones and desktops: swipe tiles together to make ten and clear every number in as few swipes as you can. It has 100 levels, a daily and Flow, an endless mode where the board fills up. It installs as an app and plays offline.
 
 ## Run it
 
@@ -12,6 +12,7 @@ npm run typecheck  # tsc --noEmit
 npm run build      # production build into dist/
 npm run preview    # serve the production build
 npm run levels     # regenerate the shipped levels (see Tuning)
+npm run flow:sim   # Flow win rates per round for two simulated players (see Tuning)
 ```
 
 Node 22 or newer is required.
@@ -35,7 +36,7 @@ Node 22 or newer is required.
 - **Wild tile** (a star): moves and slides like a tile. With any digit tile, swiped either onto the other or by a slide, both clear whatever the digit; with another wild tile both clear. It never merges, and a doubling tile refuses it. It may stay unused.
 - **Doubling tile** (×2): moves and slides like a tile. With a digit tile v, swiped either onto the other or by a slide: if 2v is under 10 the cell swiped toward holds one tile of 2v and the doubling tile is used up; if v is 5 both clear; if v is over 5 the swipe is refused. Two doubling tiles refuse each other. It may stay unused.
 
-Nothing is random: every legal swipe counts one swipe.
+In a level nothing is random: every legal swipe counts one swipe.
 
 **Par and stars.** Each level shows its par, the fewest swipes that clear every number. Finishing at par or under earns 3 stars, within 2 swipes of par earns 2, and any solve earns 1. The game keeps your fewest swipes for each level.
 
@@ -47,24 +48,27 @@ Nothing is random: every legal swipe counts one swipe.
 
 **Daily.** The Daily button opens the level of the UTC date, the same for everyone; Hint and its star cap work the same there. Once solved it offers Share, which uses the native share sheet and falls back to the clipboard. The button shows your streak, the run of consecutive UTC dates solved (counted up to 1,000 days) ending today, or ending yesterday while today's is unsolved; once today's is solved it shows a countdown to the next daily at UTC midnight. The shared text adds the streak when it is 2 days or more.
 
+**Flow.** The Flow button on the level select starts a run on a 5 by 5 board of digit tiles, about half full, with no walls, stones or special tiles. Swipes follow the rules above exactly. After every swipe that makes no ten (a merge or a slide) one new tile drops into a random empty cell, and a pop marks where it landed; a swipe that makes a ten drops nothing, and a refused swipe changes nothing. Make 15 tens to win round 1; each later round asks 5 more, continues on the same board with the count reset, and drops more high digits and fewer tiles that pair with one already there. A notice says when a round is won and play goes on. The run is lost when no swipe is legal, which means the board is full and no neighbouring pair can merge or clear; the dialog then shows the round reached, the tens made in all and the swipes, with Play again and Levels. There is no par, no stars, no hint, no undo and no clock; Restart (or R) starts a new run, and leaving for the level select abandons the run. The highest round reached is saved and shown on the Flow button and in the run. Each run is drawn from a seed taken from `crypto.getRandomValues`; the engine's runs are deterministic given the seed and the swipes.
+
 **Feedback.** A clear bursts, plays a note that climbs a step with each clearing swipe in a row and drops back after a swipe that clears nothing (a merge, a doubling, a slide or a refusal), and on a win the earned stars land one by one. Phones that support vibration buzz briefly on a clear and differently on a refused swipe; iOS Safari has no vibration API, so it gets none. Muting sound also silences vibration. Under `prefers-reduced-motion` the burst is dropped and the stars appear at once.
 
 **Controls.**
 
 - Touch and mouse: drag a tile in a direction; the dominant axis picks it.
-- Keyboard: arrow keys move the selection, Shift with an arrow swipes the selected tile, H shows a hint, U or Z undoes, R restarts, M toggles sound, Escape returns to the level select.
+- Keyboard: arrow keys move the selection, Shift with an arrow swipes the selected tile, H shows a hint and U or Z undoes (levels only), R restarts (in Flow, starts a new run), M toggles sound, Escape returns to the level select.
 
 ## Tuning
 
-Three kinds of value, each in a module of its own; input and rendering hold none of them.
+Four kinds of value, each in a module of its own; input and rendering hold none of them.
 
 - **The play rules** (target, board side, digit range, the `slideMerges` switch, star thresholds, the star cap of a hint, how many unsolved levels are open, the search budget): `src/engine/rules.ts`. The generator and the solver read the switch, so after changing it run `npm run levels` to regenerate levels that match.
 - **The levels**: `scripts/levels/params.ts` holds the generator parameters (seed, how many levels, the tutorial boards and hints, and the sections: where each starts, which piece it introduces with its hint, and its bands of board sizes, tile mix and par range) and `scripts/levels/difficulty.ts` the difficulty ordering, which sorts each section on its own. `npm run levels` runs the generator, which solves every level with the engine's solver, keeps a board with stones only if taking them off changes its par and a board with wild or doubling tiles only if it cannot be won with all its wild tiles, or all its doubling tiles, taken off, and rewrites `src/levels/levels.ts` and `src/levels/daily-pool.ts`. Those two files are generated, committed and never edited by hand; the same seed reproduces them byte for byte.
-- **Presentation** (swipe thresholds, animation time, search slice sizes, star timing, vibration patterns, audio including the clear's rising notes): `src/config.ts`.
+- **Flow** (board side, starting tiles, the first goal and its step, and how drops are drawn per round: digit weights and how often a drop is steered to a partner of a tile on the board): the `flow` block of `src/engine/rules.ts`. `npm run flow:sim [runs]` (`scripts/flow/simulate.ts`, 1 to 100000 runs) plays seeded runs with a careless and a greedy player and prints, for each round, the share of the runs that reached it that win it, so a change is judged by the rates. The random stream is `src/engine/rng.ts`, shared with the level generator.
+- **Presentation** (swipe thresholds, animation time, search slice sizes, star timing, how long the Flow round notice stays, vibration patterns, audio including the clear's rising notes): `src/config.ts`.
 
 ## Layout
 
-`src/engine/` is the pure game logic (no DOM, no clock, no `Math.random`): a board and a swipe always yield the same result. `src/levels/` holds the generated levels. `src/` also holds the renderer, input, audio, vibration, storage, progress and sharing, `scripts/levels/` the offline level generator, which is never shipped, and `tests/` the tests.
+`src/engine/` is the pure game logic (no DOM, no clock, no `Math.random`): a board and a swipe always yield the same result, and a Flow run (`flow.ts`) the same run for the same seed and swipes. `src/levels/` holds the generated levels. `src/` also holds the renderer, input, audio, vibration, storage, progress and sharing, `scripts/levels/` the offline level generator and `scripts/flow/` the Flow simulation, neither shipped, and `tests/` the tests.
 
 ## Deploy
 
@@ -77,7 +81,7 @@ While Pages is off or uses another source, the Pages workflow still builds and t
 
 ## Offline and install
 
-The production build writes `sw.js`, which precaches the bundle and serves it cache-first, so the game loads without a network after the first visit. Each Pages build gets a new cache name, since the bundle carries its commit, and removes the old one, so docs-only and release merges update players too. A new version activates as soon as it is downloaded and the page reloads itself onto it: at once on the level select, otherwise after a "New version. Tap to update." bar is tapped or the level select is next shown. The page checks for a new version when it returns to view, at most every `updateCheckMs` (`src/config.ts`). The level select shows the version from `version.txt` and the short commit, which is `dev` outside the Pages build. Browsers that support it offer to install the app from the manifest in `public/`; the icons are regenerated with `python3 scripts/make-icons.py`.
+The production build writes `sw.js`, which precaches the bundle and serves it cache-first, so the game loads without a network after the first visit. Each Pages build gets a new cache name, since the bundle carries its commit, and removes the old one, so docs-only and release merges update players too. A new version activates as soon as it is downloaded and the page reloads itself onto it: at once on the level select, otherwise (in a level or a Flow run) after a "New version. Tap to update." bar is tapped or the level select is next shown. The page checks for a new version when it returns to view, at most every `updateCheckMs` (`src/config.ts`). The level select shows the version from `version.txt` and the short commit, which is `dev` outside the Pages build. Browsers that support it offer to install the app from the manifest in `public/`; the icons are regenerated with `python3 scripts/make-icons.py`.
 
 ## Contributing
 

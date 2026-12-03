@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Tenfold</title>
-    <meta name="description" content="Tenfold, a number puzzle: swipe tiles together to make ten and clear every number, across 100 levels and a daily." />
+    <meta name="description" content="Tenfold, a number puzzle: swipe tiles together to make ten and clear every number, across 100 levels and a daily, or keep the board from filling up in Flow." />
     <meta name="theme-color" content="#14213d" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
@@ -15,7 +15,10 @@
       <section id="levels" class="screen">
         <h1>Tenfold</h1>
         <p class="tagline">Swipe tiles together to make ten and clear every number.</p>
-        <button id="daily" type="button" class="primary"></button>
+        <div class="modes">
+          <button id="daily" type="button" class="primary"></button>
+          <button id="flow" type="button" class="primary"></button>
+        </div>
         <p id="daily-next" class="help" hidden></p>
         <div id="level-grid" class="level-grid" role="group" aria-label="Levels"></div>
         <p id="stamp" class="stamp"></p>
@@ -28,10 +31,16 @@
           <button id="mute" type="button" class="small" aria-pressed="false"></button>
         </header>
 
-        <div class="stats">
+        <div id="level-stats" class="stats">
           <div class="stat"><span class="label">Swipes</span><span id="swipes" class="value">0</span></div>
           <div class="stat"><span class="label">Par</span><span id="par" class="value">0</span></div>
           <div class="stat"><span class="label">Best</span><span id="best" class="value">-</span></div>
+        </div>
+
+        <div id="flow-stats" class="stats" hidden>
+          <div class="stat"><span class="label">Round</span><span id="flow-round" class="value">-</span></div>
+          <div class="stat"><span class="label">Tens</span><span id="flow-tens" class="value">-</span></div>
+          <div class="stat"><span class="label">Best</span><span id="flow-best" class="value">-</span></div>
         </div>
 
         <div id="board" class="board" tabindex="0" role="group" aria-label="Game board">
@@ -46,6 +55,7 @@
           </div>
         </div>
 
+        <p id="flow-notice" class="legend notice" hidden></p>
         <p id="hint" class="legend" hidden></p>
         <p id="note" class="legend" hidden></p>
         <div class="actions">
@@ -73,6 +83,19 @@
             <button id="share" type="button" class="secondary" hidden>Share</button>
           </div>
           <p id="share-status" class="help" role="status"></p>
+        </div>
+      </div>
+
+      <div id="lost" class="overlay" role="dialog" aria-modal="true" aria-labelledby="lost-title" hidden>
+        <div class="dialog">
+          <h2 id="lost-title">Board full</h2>
+          <p id="lost-round" class="final"></p>
+          <p id="lost-summary" class="help"></p>
+          <p id="lost-best" class="help"></p>
+          <div class="actions">
+            <button id="lost-again" type="button" class="primary">Play again</button>
+            <button id="lost-levels" type="button" class="secondary">Levels</button>
+          </div>
         </div>
       </div>
     </main>

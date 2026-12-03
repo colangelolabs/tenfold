@@ -3,7 +3,7 @@ import { levelKey } from '../src/engine/board.ts';
 import { dailyStreak } from '../src/engine/daily.ts';
 import { DAILY_POOL } from '../src/levels/daily-pool.ts';
 import { LEVELS } from '../src/levels/levels.ts';
-import { EMPTY_PROGRESS, levelState, nextLevel, parseProgress, parseProgressV1, type Progress, recordDaily, recordSolve } from '../src/progress.ts';
+import { EMPTY_PROGRESS, levelState, nextLevel, parseProgress, parseProgressV1, type Progress, recordDaily, recordFlow, recordSolve } from '../src/progress.ts';
 import { resultText } from '../src/share.ts';
 import { cellText, clockText, outcomeText, starsText } from '../src/text.ts';
 
@@ -48,6 +48,7 @@ describe('parseProgress', () => {
       daily: { '2026-12-02': 7 },
       stars: { '46/..': 2 },
       dailyStars: { '2026-12-02': 3 },
+      flowBest: 0,
     });
   });
 
@@ -61,6 +62,42 @@ describe('parseProgress', () => {
 
   it('refuses text that is far too large', () => {
     expect(parseProgress(' '.repeat(300_000))).toEqual(EMPTY_PROGRESS);
+  });
+});
+
+describe('the best Flow round', () => {
+  const saved = (flowBest: unknown) => JSON.stringify({ ...recordSolve(EMPTY_PROGRESS, 4, '46/..', 3, 2), flowBest });
+
+  it('is read back with the rest of the progress', () => {
+    const progress = recordFlow(recordSolve(EMPTY_PROGRESS, 4, '46/..', 3, 2), 6);
+    expect(parseProgress(JSON.stringify(progress))).toEqual(progress);
+    expect(parseProgress(JSON.stringify(progress)).flowBest).toBe(6);
+  });
+
+  it('is 0 when a save from before Flow has none', () => {
+    const { flowBest, ...before } = recordSolve(EMPTY_PROGRESS, 4, '46/..', 3, 2);
+    expect(flowBest).toBe(0);
+    expect(parseProgress(JSON.stringify(before))).toEqual(recordSolve(EMPTY_PROGRESS, 4, '46/..', 3, 2));
+  });
+
+  it('is 0 for a bad stored value, and the other progress stays', () => {
+    for (const bad of ['7', 0, -3, 2.5, 1001, null, [], {}, true]) {
+      const read = parseProgress(saved(bad));
+      expect(read.flowBest, JSON.stringify(bad)).toBe(0);
+      expect(read.solved).toEqual([4]);
+      expect(read.best).toEqual({ '46/..': 3 });
+    }
+  });
+
+  it('is kept as the highest round reached', () => {
+    const progress = [3, 7, 5, 7].reduce(recordFlow, EMPTY_PROGRESS);
+    expect(progress.flowBest).toBe(7);
+    expect(recordFlow(progress, 1).flowBest).toBe(7);
+  });
+
+  it('leaves the levels and dailies alone', () => {
+    const before = recordDaily(recordSolve(EMPTY_PROGRESS, 4, '46/..', 3, 2), '2026-12-02', 9, 1);
+    expect(recordFlow(before, 4)).toEqual({ ...before, flowBest: 4 });
   });
 });
 
@@ -110,7 +147,7 @@ describe('progress saved on earlier boards', () => {
 describe('parseProgressV1', () => {
   it('reads solved n as levels 1 to n and carries bests and dailies over', () => {
     const read = parseProgressV1('{"solved":4,"best":{"46/..":3},"daily":{"2026-12-02":7}}');
-    expect(read).toEqual({ solved: [1, 2, 3, 4], best: { '46/..': 3 }, daily: { '2026-12-02': 7 }, stars: {}, dailyStars: {} });
+    expect(read).toEqual({ solved: [1, 2, 3, 4], best: { '46/..': 3 }, daily: { '2026-12-02': 7 }, stars: {}, dailyStars: {}, flowBest: 0 });
     expect(parseProgressV1('{"solved":0,"best":{},"daily":{}}')).toEqual(EMPTY_PROGRESS);
   });
 

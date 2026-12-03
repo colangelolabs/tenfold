@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { LEVELS } from '../src/levels/levels.ts';
 import { DAILY_POOL } from '../src/levels/daily-pool.ts';
 import { parseBoard } from '../src/engine/board.ts';
-import { legendText, lineUnder } from '../src/text.ts';
+import { dropText, flowTotalsText, legendText, lineUnder, roundNoticeText } from '../src/text.ts';
 import { board, mechanicsOf } from './helpers.ts';
 
 /** The longest legend that fits under the board without pushing the buttons off a small phone. */
@@ -74,5 +74,22 @@ describe('lineUnder', () => {
       else expect(line !== '', level.rows.join('/')).toBe(stones || frozen || wild || doubling);
     }
     expect(DAILY_POOL.some((level) => lineUnder(level, parseBoard(level.rows)) !== '')).toBe(true);
+  });
+});
+
+describe('Flow words', () => {
+  it('names the round won and the next goal', () => {
+    expect(roundNoticeText(1, 20)).toBe('Round 1 complete. Round 2: 20 tens.');
+    expect(roundNoticeText(4, 35)).toBe('Round 4 complete. Round 5: 35 tens.');
+  });
+
+  it('sums a run up as the tens made and the swipes, singular where it is one', () => {
+    expect(flowTotalsText(41, 150)).toBe('41 tens in 150 swipes.');
+    expect(flowTotalsText(1, 1)).toBe('1 ten in 1 swipe.');
+    expect(flowTotalsText(0, 12)).toBe('0 tens in 12 swipes.');
+  });
+
+  it('says what dropped and where in few words, counting from 1', () => {
+    expect(dropText(7, 0, 4)).toBe('New 7, row 1, column 5.');
   });
 });

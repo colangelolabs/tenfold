@@ -26,4 +26,26 @@ export const RULES = {
    * A stuck search that runs out of it is undecided, never a loss.
    */
   searchBudget: 20_000,
+  /** Flow: a board of digit tiles that fills up while you make tens. */
+  flow: {
+    /** Rows and columns of the board. */
+    side: 5,
+    /** Tiles on the board when a run starts. */
+    startTiles: 13,
+    /** Tens that win round one, and how many more each later round asks. */
+    firstGoal: 15,
+    goalStep: 5,
+    /**
+     * How a drop draws its digit in round r. A digit d weighs
+     * `max(minWeight, 1 + digitLean * (r - 1) * (d - 5))`, so later rounds lean
+     * to high digits. With chance `max(steerMin, steerFirst - steerStep * (r - 1))`
+     * the drop is instead the partner of a tile on the board (a digit that
+     * makes ten with it).
+     */
+    digitLean: 0.01,
+    minWeight: 0.2,
+    steerFirst: 0.3,
+    steerStep: 0.015,
+    steerMin: 0,
+  },
 } as const;
