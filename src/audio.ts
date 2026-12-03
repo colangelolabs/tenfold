@@ -1,4 +1,4 @@
-/** WebAudio tones: a tick for a move, a note for a clear, a short rise for a win. */
+/** WebAudio tones: a tick for a move, a rising note for a clear, a short rise for a win. */
 import { CONFIG } from './config.ts';
 import { loadMuted, saveMuted } from './storage.ts';
 
@@ -39,9 +39,10 @@ export function playMove(): void {
   tone(CONFIG.audio.baseHz / 2, 0.06, 0.08);
 }
 
-/** One note for a pair that clears. */
-export function playClear(): void {
-  tone(pitch(0), CONFIG.audio.noteMs / 1000, 0.16);
+/** One note for a pair that clears, a step higher for each clear in a row before it (`chain`). */
+export function playClear(chain: number): void {
+  const { clearSemitones } = CONFIG.audio;
+  tone(pitch(clearSemitones[Math.min(chain, clearSemitones.length - 1)]), CONFIG.audio.noteMs / 1000, 0.16);
 }
 
 /** A short rising run for a solved level. */

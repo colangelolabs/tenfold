@@ -5,7 +5,7 @@
 import { CONFIG } from './config.ts';
 import type { Dir, Pos } from './engine/board.ts';
 
-export type Command = 'back' | 'mute' | 'restart' | 'undo';
+export type Command = 'back' | 'hint' | 'mute' | 'restart' | 'undo';
 
 export interface InputHandlers {
   /** False while something other than the board has the user's attention. */
@@ -34,6 +34,7 @@ const MOVES: Readonly<Record<Dir, readonly [number, number]>> = {
 
 const COMMANDS: Readonly<Record<string, Command | undefined>> = {
   Escape: 'back',
+  h: 'hint',
   m: 'mute',
   r: 'restart',
   u: 'undo',

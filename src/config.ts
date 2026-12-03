@@ -10,9 +10,20 @@ export const CONFIG = {
   stepMs: 180,
   /** States the stuck check expands per timer slice, so a swipe never waits on it. */
   stuckSliceStates: 300,
+  /** States a hint search expands per timer slice. */
+  hintSliceStates: 300,
+  /** Delay between one earned star landing and the next on the win dialog. */
+  starLandMs: 280,
+  /** Vibration patterns in milliseconds, on phones that have it. */
+  haptics: {
+    clear: [20],
+    refused: [30, 40, 30],
+  },
   audio: {
     baseHz: 330,
     noteMs: 160,
+    /** The clear's note, in semitones above the base pitch, for each consecutive clearing swipe; the last repeats. */
+    clearSemitones: [0, 2, 4, 5, 7, 9, 11, 12],
     /** The notes of the win jingle, in semitones above the base pitch. */
     winSemitones: [0, 4, 7, 12],
   },

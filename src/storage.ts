@@ -1,8 +1,9 @@
 /** Persistence in localStorage; every access tolerates storage being unavailable. */
-import { parseProgress, type Progress } from './progress.ts';
+import { parseProgress, parseProgressV1, type Progress } from './progress.ts';
 
 const MUTE_KEY = 'tenfold:muted';
-const PROGRESS_KEY = 'tenfold:progress:v1';
+const PROGRESS_KEY = 'tenfold:progress:v2';
+const PROGRESS_KEY_V1 = 'tenfold:progress:v1';
 const LEGACY_PREFIX = 'tenfold:best:';
 
 function read(key: string): string | null {
@@ -21,7 +22,11 @@ function write(key: string, value: string): void {
   }
 }
 
-export const loadProgress = (): Progress => parseProgress(read(PROGRESS_KEY));
+/** The saved progress, or the earlier format's when nothing is saved in the current one. */
+export function loadProgress(): Progress {
+  const saved = read(PROGRESS_KEY);
+  return saved === null ? parseProgressV1(read(PROGRESS_KEY_V1)) : parseProgress(saved);
+}
 
 export function saveProgress(progress: Progress): void {
   write(PROGRESS_KEY, JSON.stringify(progress));

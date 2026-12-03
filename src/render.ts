@@ -60,7 +60,9 @@ export class BoardView {
       tile.className = 'tile';
       const badge = document.createElement('span');
       badge.className = 'badge';
-      cell.append(tile, badge);
+      const burst = document.createElement('span');
+      burst.className = 'burst';
+      cell.append(tile, badge, burst);
       this.cells.push(cell);
       this.tiles.push(tile);
       this.badges.push(badge);
@@ -82,6 +84,7 @@ export class BoardView {
     if (effects.slide) offset(effects.slide.to, effects.slide.from, effects.slide.to, 'fx-slide');
 
     for (const tile of this.tiles) tile.classList.remove(...EFFECT_CLASSES);
+    this.cells.forEach((cell, i) => cell.classList.toggle('fx-burst', marks[i].includes('fx-pop')));
     void this.grid.offsetWidth; // restart animations that were running
 
     board.cells.forEach((value, i) => {

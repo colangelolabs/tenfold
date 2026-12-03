@@ -9,9 +9,11 @@ export interface GameState {
   readonly board: Board;
   /** The board before each swipe taken, oldest first; its length is the swipe count. */
   readonly history: readonly Board[];
+  /** A hint was shown on the way: undo keeps the mark, restart clears it. */
+  readonly hinted: boolean;
 }
 
-export const startLevel = (level: Level): GameState => ({ level, board: parseBoard(level.rows), history: [] });
+export const startLevel = (level: Level): GameState => ({ level, board: parseBoard(level.rows), history: [], hinted: false });
 
 export const swipeCount = (state: GameState): number => state.history.length;
 
@@ -43,8 +45,14 @@ export function undo(state: GameState): GameState {
 /** Back to the level's starting board with no swipes. */
 export const restart = (state: GameState): GameState => startLevel(state.level);
 
-/** 3 at par or under, 2 within the slack over par, 1 for any solve. */
-export function starsFor(swipes: number, par: number): 1 | 2 | 3 {
-  if (swipes <= par) return 3;
-  return swipes <= par + RULES.twoStarSlack ? 2 : 1;
+/** Notes that a hint was shown; a tutorial level's free arrow leaves no mark. */
+export const markHinted = (state: GameState): GameState => (state.level.tutorial || state.hinted ? state : { ...state, hinted: true });
+
+/** 3 at par or under, 2 within the slack over par, 1 for any solve; a hint caps it. */
+export function starsFor(swipes: number, par: number, hinted = false): 1 | 2 | 3 {
+  const stars = swipes <= par ? 3 : swipes <= par + RULES.twoStarSlack ? 2 : 1;
+  return hinted ? (Math.min(stars, RULES.hintStarCap) as 1 | 2) : stars;
 }
+
+/** The stars a play earns: its swipes against par, and whether a hint was shown. */
+export const starsOf = (state: GameState): 1 | 2 | 3 => starsFor(swipeCount(state), state.level.par, state.hinted);

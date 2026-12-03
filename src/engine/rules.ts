@@ -12,6 +12,10 @@ export const RULES = {
   digitMax: 9,
   /** Stars: 3 at par or under, 2 within this many swipes over par, 1 for any solve. */
   twoStarSlack: 2,
+  /** Most stars a solve earns once a hint was shown on the way. */
+  hintStarCap: 2,
+  /** The first this many unsolved levels are open to play. */
+  openLevels: 3,
   /**
    * Most states one search expands, the par search and the stuck search alike.
    * A stuck search that runs out of it is undecided, never a loss.
