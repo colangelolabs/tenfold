@@ -266,11 +266,12 @@ describe('a whole run', () => {
   /** A run of random legal directions from `seed`, every step kept. */
   const playOut = (seed: number) => {
     const rng = createRng(seed ^ 99);
-    const steps: { before: SweepState; step: ReturnType<typeof applySweepSwipe> }[] = [];
+    const steps: { before: SweepState; dir: Dir; step: ReturnType<typeof applySweepSwipe> }[] = [];
     let state = startSweep(seed);
     while (!state.over) {
-      const step = applySweepSwipe(state, rng.pick(legalDirs(state.board)));
-      steps.push({ before: state, step });
+      const dir = rng.pick(legalDirs(state.board));
+      const step = applySweepSwipe(state, dir);
+      steps.push({ before: state, dir, step });
       state = step.state;
     }
     return steps;
@@ -280,6 +281,28 @@ describe('a whole run', () => {
     const states = (seed: number) => playOut(seed).map(({ step }) => step.state);
     expect(states(5)).toEqual(states(5));
     expect(states(5)).not.toEqual(states(6));
+  });
+
+  it('reports moves that rebuild the slid board, in every direction', () => {
+    const dirs = new Set<Dir>();
+    const at = (pos: { row: number; col: number }): number => pos.row * SIDE + pos.col;
+    for (let seed = 1; seed <= 40; seed++) {
+      for (const { before, dir, step } of playOut(seed)) {
+        dirs.add(dir);
+        const cells = step.state.board.cells.slice();
+        cells[at(step.drop!.pos)] = EMPTY;
+        const tiles = before.board.cells.flatMap((cell, i) => (cell === EMPTY ? [] : [i]));
+        expect(step.moves.map((m) => at(m.from)).sort((a, b) => a - b)).toEqual(tiles);
+        for (const m of step.moves) expect(m.value).toBe(before.board.cells[at(m.from)]);
+        cells.forEach((cell, i) => {
+          const into = step.moves.filter((m) => at(m.to) === i);
+          if (cell === EMPTY) expect(into).toEqual([]);
+          else if (into.length === 1) expect([into[0].into, into[0].value]).toEqual([null, cell]);
+          else expect(into.map((m) => m.into)).toEqual([cell, cell]);
+        });
+      }
+    }
+    expect([...dirs].sort()).toEqual([...DIR_LIST].sort());
   });
 
   it('keeps every tile a digit or a gold value, and the tile count and the value by what the merges and the drop say', () => {

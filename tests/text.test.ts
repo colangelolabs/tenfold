@@ -129,8 +129,10 @@ describe('Sweep words', () => {
 
   it('puts the best score and tile on the button once there is a score, and says the same to a screen reader', () => {
     expect(sweepBestLines(1240, 80)).toEqual(['Best 1240', 'Tile 80']);
+    expect(sweepBestLines(3, 0)).toEqual(['Best 3']);
     expect(sweepBestLines(0, 0)).toEqual([]);
     expect(sweepButtonLabel(1240, 80)).toBe('Sweep, best score 1240, best tile 80');
+    expect(sweepButtonLabel(3, 0)).toBe('Sweep, best score 3');
     expect(sweepButtonLabel(0, 0)).toBe('Sweep');
   });
 

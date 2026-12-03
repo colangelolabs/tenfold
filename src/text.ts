@@ -98,12 +98,12 @@ export const sweepGoalText = (goal: number, top: number): { readonly label: stri
 /** The notice when the goal tile is first made. */
 export const sweepGoalNoticeText = (goal: number): string => `${goal}! Keep going.`;
 
-/** The Sweep button's lines under its name: the best score and the best tile; none before there is one. */
-export const sweepBestLines = (score: number, tile: number): readonly string[] => (score > 0 ? [`Best ${score}`, `Tile ${tile}`] : []);
+/** The Sweep button's lines under its name: the best score and the best tile; none before there is a score, and no tile line before there is a gold tile. */
+export const sweepBestLines = (score: number, tile: number): readonly string[] => (score > 0 ? [`Best ${score}`, ...(tile > 0 ? [`Tile ${tile}`] : [])] : []);
 
 /** The Sweep button's label for a screen reader. */
 export const sweepButtonLabel = (score: number, tile: number): string =>
-  score > 0 ? `Sweep, best score ${score}, best tile ${tile}` : 'Sweep';
+  score > 0 ? `Sweep, best score ${score}${tile > 0 ? `, best tile ${tile}` : ''}` : 'Sweep';
 
 /** What a Sweep swipe did, for a screen reader: its direction, the gold tiles it made, the drop and the score. */
 export function sweepSwipeText(dir: Dir, made: readonly number[], drop: { readonly digit: number; readonly row: number; readonly col: number } | null, score: number): string {
