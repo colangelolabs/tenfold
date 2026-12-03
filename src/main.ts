@@ -8,15 +8,39 @@ import { applySwipe, type GameState, isWon, markHinted, restart, starsFor, stars
 import { RULES } from './engine/rules.ts';
 import { solve, startSolve, startStuckSearch } from './engine/solver.ts';
 import { applyOutcome, type Outcome, outcomeOf } from './engine/swipe.ts';
+import { applySweepSwipe, isGold, startSweep, type SweepState, type SweepStep } from './engine/sweep.ts';
 import { buzz } from './haptics.ts';
 import { attachInput, type Command } from './input.ts';
 import { DAILY_POOL } from './levels/daily-pool.ts';
 import { LEVELS } from './levels/levels.ts';
-import { levelState, nextLevel, recordDaily, recordFlow, recordSolve } from './progress.ts';
+import { levelState, nextLevel, recordDaily, recordFlow, recordSolve, recordSweep } from './progress.ts';
 import { BoardView } from './render.ts';
 import { resultText, shareResult } from './share.ts';
 import { dropLegacyScores, loadProgress, saveProgress } from './storage.ts';
-import { cellText, clockText, dropText, flowTotalsText, hintCostText, hintMoveText, lineUnder, outcomeText, plural, roundNoticeText, starsText, streakText } from './text.ts';
+import {
+  cellText,
+  clockText,
+  dropText,
+  flowTotalsText,
+  hintCostText,
+  hintMoveText,
+  lineUnder,
+  outcomeText,
+  plural,
+  roundNoticeText,
+  starsText,
+  streakText,
+  sweepBestLines,
+  sweepBestScoreText,
+  sweepBoardLabel,
+  sweepButtonLabel,
+  sweepGoalNoticeText,
+  sweepGoalText,
+  sweepRefusedText,
+  sweepRulesText,
+  sweepSwipeText,
+  sweepTotalsText,
+} from './text.ts';
 import { checkDue, createUpdateState, stampText } from './update.ts';
 import type { UpdateAction } from './update.ts';
 
@@ -44,6 +68,7 @@ const els = {
   daily: $('daily'),
   dailyNext: $('daily-next'),
   flow: $('flow'),
+  sweep: $('sweep'),
   game: $('game'),
   board: $('board'),
   grid: $('grid'),
@@ -56,7 +81,12 @@ const els = {
   flowRound: $('flow-round'),
   flowTens: $('flow-tens'),
   flowBest: $('flow-best'),
-  flowNotice: $('flow-notice'),
+  sweepStats: $('sweep-stats'),
+  sweepScore: $('sweep-score'),
+  sweepBest: $('sweep-best'),
+  sweepGoalLabel: $('sweep-goal-label'),
+  sweepGoal: $('sweep-goal'),
+  notice: $('notice'),
   hint: $('hint'),
   note: $('note'),
   showHint: $('show-hint'),
@@ -74,6 +104,7 @@ const els = {
   share: $('share'),
   shareStatus: $('share-status'),
   lost: $('lost'),
+  lostTitle: $('lost-title'),
   lostRound: $('lost-round'),
   lostSummary: $('lost-summary'),
   lostBest: $('lost-best'),
@@ -91,7 +122,7 @@ const input = attachInput(els.board, els.grid, {
     const board = playing();
     view.setPreview(board && dir ? { from, dir, outcome: outcomeOf(board, from.row, from.col, dir) } : null);
   },
-  onSwipe: (row, col, dir) => void (flow ? handleFlowSwipe(row, col, dir) : handleSwipe(row, col, dir)),
+  onSwipe: (row, col, dir) => void (flow ? handleFlowSwipe(row, col, dir) : sweep ? handleSweepSwipe(dir) : handleSwipe(row, col, dir)),
   onCursor: (row, col) => {
     view.setCursor(row, col);
     const board = playing();
@@ -102,10 +133,14 @@ const input = attachInput(els.board, els.grid, {
 
 let progress = loadProgress();
 let session: Session | null = null;
-/** The Flow run in play; at most one of `session` and `flow` is set. */
+/** The Flow run in play; at most one of `session`, `flow` and `sweep` is set. */
 let flow: FlowState | null = null;
 /** The best Flow round saved when the run began. */
 let flowStartBest = 0;
+/** The Sweep run in play. */
+let sweep: SweepState | null = null;
+/** The best Sweep score saved when the run began. */
+let sweepStartBest = 0;
 let noticeTimer: number | undefined;
 let lastNumber = 1;
 /** Bumped whenever the board changes under an animation, a stuck check or a hint search, so a late one gives up. */
@@ -120,8 +155,8 @@ let dialog: HTMLElement | null = null;
 /** A page loaded with no service worker controlling it is a first install, not an update. */
 const updates = createUpdateState('serviceWorker' in navigator && navigator.serviceWorker.controller !== null);
 
-/** The board in play, a level's or a Flow run's. */
-const playing = (): Board | null => session?.state.board ?? flow?.board ?? null;
+/** The board in play, a level's, a Flow run's or a Sweep run's. */
+const playing = (): Board | null => session?.state.board ?? flow?.board ?? sweep?.board ?? null;
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const stepMs = () => (reducedMotion.matches ? CONFIG.stepMs / 3 : CONFIG.stepMs);
@@ -229,9 +264,23 @@ function renderFlow(): void {
   els.flow.setAttribute('aria-label', progress.flowBest > 0 ? `Flow, best round ${progress.flowBest}` : 'Flow');
 }
 
+function renderSweepButton(): void {
+  const title = document.createElement('span');
+  title.textContent = 'Sweep';
+  const lines = sweepBestLines(progress.sweepBest, progress.sweepBestTile).map((text) => {
+    const line = document.createElement('span');
+    line.className = 'streak';
+    line.textContent = text;
+    return line;
+  });
+  els.sweep.replaceChildren(title, ...lines);
+  els.sweep.setAttribute('aria-label', sweepButtonLabel(progress.sweepBest, progress.sweepBestTile));
+}
+
 function renderLevels(): void {
   renderDaily();
   renderFlow();
+  renderSweepButton();
   els.levelGrid.replaceChildren(...LEVELS.map((_, index) => levelButton(index + 1)));
 }
 
@@ -247,6 +296,7 @@ function takeUpdate(action: UpdateAction): void {
 function showLevels(): void {
   session = null;
   flow = null;
+  sweep = null;
   clearTimeout(noticeTimer);
   busy = false;
   epoch++;
@@ -293,17 +343,19 @@ function redraw(current: Session, message: string): void {
   announce(`${message} ${plural(swipeCount(state), 'swipe')}, par ${level.par}.`);
 }
 
-/** Shows the game screen's parts for a level or for Flow. */
-function setFlowScreen(on: boolean): void {
+/** Shows the game screen's parts for a level, for Flow or for Sweep. */
+function setScreenKind(kind: 'level' | 'flow' | 'sweep'): void {
   clearTimeout(noticeTimer);
-  els.flowNotice.textContent = '';
-  els.levelStats.hidden = on;
-  els.flowStats.hidden = !on;
-  els.flowNotice.hidden = !on;
-  els.undo.hidden = on;
-  els.showHint.hidden = on;
+  els.notice.textContent = '';
+  els.levelStats.hidden = kind !== 'level';
+  els.flowStats.hidden = kind !== 'flow';
+  els.sweepStats.hidden = kind !== 'sweep';
+  els.notice.hidden = kind === 'level';
+  els.undo.hidden = kind !== 'level';
+  els.showHint.hidden = kind !== 'level';
   els.hint.hidden = true;
   els.note.hidden = true;
+  input.setWholeBoard(kind === 'sweep');
 }
 
 function startSession(mode: Mode): void {
@@ -312,7 +364,8 @@ function startSession(mode: Mode): void {
   const state = startLevel(level);
   session = { mode, level, state, startBest: bestOf(mode), dead: new Set() };
   flow = null;
-  setFlowScreen(false);
+  sweep = null;
+  setScreenKind('level');
   busy = false;
   epoch++;
   clearChain = 0;
@@ -353,6 +406,7 @@ function redrawFlow(state: FlowState, message: string, drop?: Pos): void {
 /** Starts a new Flow run from a fresh seed. */
 function beginFlow(): void {
   session = null;
+  sweep = null;
   flow = startFlow(crypto.getRandomValues(new Uint32Array(1))[0]);
   flowStartBest = progress.flowBest;
   busy = false;
@@ -361,7 +415,7 @@ function beginFlow(): void {
   closeDialogs();
   els.stuck.hidden = true;
   showScreen('game');
-  setFlowScreen(true);
+  setScreenKind('flow');
   els.title.textContent = 'Flow';
   view.setSize(flow.board.rows, flow.board.cols);
   input.setSize(flow.board.rows, flow.board.cols);
@@ -377,14 +431,15 @@ function saveFlowRound(round: number): void {
 
 /** Shows a line under the board for a while; the live region says it too. */
 function showNotice(text: string): void {
-  els.flowNotice.textContent = text;
+  els.notice.textContent = text;
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => {
-    els.flowNotice.textContent = '';
-  }, CONFIG.flowNoticeMs);
+    els.notice.textContent = '';
+  }, CONFIG.noticeMs);
 }
 
 function showLost(state: FlowState): void {
+  els.lostTitle.textContent = 'Board full';
   els.lostRound.textContent = `Round ${state.round}`;
   els.lostSummary.textContent = flowTotalsText(state.totalTens, state.swipes);
   els.lostBest.textContent = state.round > flowStartBest ? 'New best round!' : `Best round: ${progress.flowBest}`;
@@ -428,6 +483,96 @@ async function handleFlowSwipe(row: number, col: number, dir: Dir): Promise<void
   if (state.over) {
     await sleep(stepMs());
     if (token === epoch) showLost(state);
+  }
+}
+
+function renderSweepHud(state: SweepState): void {
+  const goal = sweepGoalText(RULES.sweep.goalTile, state.top);
+  els.sweepScore.textContent = String(state.score);
+  els.sweepBest.textContent = progress.sweepBest > 0 ? String(progress.sweepBest) : '-';
+  els.sweepGoalLabel.textContent = goal.label;
+  els.sweepGoal.textContent = goal.value;
+}
+
+/** Draws a Sweep run's board with its labels; after a swipe, with the merges and the drop animated. */
+function redrawSweep(state: SweepState, message: string, step?: SweepStep): void {
+  if (step) view.settleSweep(state.board, step.moves, step.drop?.pos ?? null);
+  else view.setBoard(state.board);
+  renderSweepHud(state);
+  els.board.setAttribute('aria-label', sweepBoardLabel(state.board.rows, tileCount(state.board)));
+  announce(message);
+}
+
+/** Starts a new Sweep run from a fresh seed. */
+function beginSweep(): void {
+  session = null;
+  flow = null;
+  sweep = startSweep(crypto.getRandomValues(new Uint32Array(1))[0]);
+  sweepStartBest = progress.sweepBest;
+  busy = false;
+  epoch++;
+  clearChain = 0;
+  closeDialogs();
+  els.stuck.hidden = true;
+  showScreen('game');
+  setScreenKind('sweep');
+  els.title.textContent = 'Sweep';
+  els.hint.textContent = sweepRulesText;
+  els.hint.hidden = false;
+  view.setSize(sweep.board.rows, sweep.board.cols, true);
+  input.setSize(sweep.board.rows, sweep.board.cols);
+  redrawSweep(sweep, 'Sweep. Swipe to slide every tile.');
+  els.board.focus({ preventScroll: true });
+}
+
+function showSweepOver(state: SweepState): void {
+  els.lostTitle.textContent = 'No moves left';
+  els.lostRound.textContent = String(state.score);
+  els.lostSummary.textContent = sweepTotalsText(state.top, state.swipes);
+  els.lostBest.textContent = sweepBestScoreText(state.score > sweepStartBest, progress.sweepBest);
+  announce(`No moves left. Score ${state.score}. ${sweepTotalsText(state.top, state.swipes)}`);
+  openDialog(els.lost, els.lostAgain);
+}
+
+async function handleSweepSwipe(dir: Dir): Promise<void> {
+  const current = sweep;
+  if (!current || busy || dialog) return;
+  const step = applySweepSwipe(current, dir);
+  if (step.refused) {
+    clearChain = 0;
+    view.shakeBoard();
+    buzz('refused');
+    announce(sweepRefusedText(dir));
+    return;
+  }
+  const { state, drop } = step;
+  const madeGold = step.made.some(isGold);
+  const chain = clearChain;
+  clearChain = madeGold ? chain + 1 : 0;
+  sweep = state;
+  if (state.score > progress.sweepBest || state.top > progress.sweepBestTile) {
+    progress = recordSweep(progress, state.score, state.top);
+    saveProgress(progress);
+  }
+  const token = ++epoch;
+  busy = true;
+  renderSweepHud(state);
+  playMove();
+  view.slideSweep(step.moves);
+  await sleep(stepMs());
+  if (token !== epoch) return;
+  if (madeGold) {
+    playClear(chain);
+    buzz('clear');
+  }
+  if (step.goalReached) playWin();
+  const notice = step.goalReached ? sweepGoalNoticeText(RULES.sweep.goalTile) : '';
+  redrawSweep(state, [sweepSwipeText(dir, step.made, drop && { digit: drop.digit, ...drop.pos }, state.score), notice].filter(Boolean).join(' '), step);
+  busy = state.over;
+  if (notice) showNotice(notice);
+  if (state.over) {
+    await sleep(stepMs());
+    if (token === epoch) showSweepOver(state);
   }
 }
 
@@ -612,10 +757,12 @@ function runCommand(command: Command): void {
     renderMute();
     return;
   }
-  if (!session && !flow) return;
+  if (!session && !flow && !sweep) return;
   if (command === 'back') showLevels();
   else if (flow) {
     if (command === 'restart') beginFlow();
+  } else if (sweep) {
+    if (command === 'restart') beginSweep();
   } else if (command === 'hint') void showHint();
   else rewind(command === 'undo' ? undo : restart);
 }
@@ -645,7 +792,8 @@ function wireUp(): void {
 
   els.daily.addEventListener('click', () => startSession({ kind: 'daily', date: utcDate(new Date()) }));
   els.flow.addEventListener('click', beginFlow);
-  els.lostAgain.addEventListener('click', beginFlow);
+  els.sweep.addEventListener('click', beginSweep);
+  els.lostAgain.addEventListener('click', () => (sweep ? beginSweep() : beginFlow()));
   $('lost-levels').addEventListener('click', showLevels);
   $('back').addEventListener('click', showLevels);
   $('win-levels').addEventListener('click', showLevels);

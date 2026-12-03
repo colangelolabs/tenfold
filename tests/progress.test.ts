@@ -3,7 +3,7 @@ import { levelKey } from '../src/engine/board.ts';
 import { dailyStreak } from '../src/engine/daily.ts';
 import { DAILY_POOL } from '../src/levels/daily-pool.ts';
 import { LEVELS } from '../src/levels/levels.ts';
-import { EMPTY_PROGRESS, levelState, nextLevel, parseProgress, parseProgressV1, type Progress, recordDaily, recordFlow, recordSolve } from '../src/progress.ts';
+import { EMPTY_PROGRESS, levelState, nextLevel, parseProgress, parseProgressV1, type Progress, recordDaily, recordFlow, recordSolve, recordSweep } from '../src/progress.ts';
 import { resultText } from '../src/share.ts';
 import { cellText, clockText, outcomeText, starsText } from '../src/text.ts';
 
@@ -49,6 +49,8 @@ describe('parseProgress', () => {
       stars: { '46/..': 2 },
       dailyStars: { '2026-12-02': 3 },
       flowBest: 0,
+      sweepBest: 0,
+      sweepBestTile: 0,
     });
   });
 
@@ -101,6 +103,54 @@ describe('the best Flow round', () => {
   });
 });
 
+describe('the best Sweep score and tile', () => {
+  const base = recordSolve(EMPTY_PROGRESS, 4, '46/..', 3, 2);
+  const saved = (fields: Record<string, unknown>) => JSON.stringify({ ...base, ...fields });
+
+  it('are read back with the rest of the progress', () => {
+    const progress = recordSweep(base, 1240, 80);
+    expect(parseProgress(JSON.stringify(progress))).toEqual(progress);
+    expect(parseProgress(JSON.stringify(progress))).toMatchObject({ sweepBest: 1240, sweepBestTile: 80 });
+  });
+
+  it('are 0 when a save from before Sweep has none, and the rest loads as it was', () => {
+    const { sweepBest, sweepBestTile, ...before } = base;
+    expect([sweepBest, sweepBestTile]).toEqual([0, 0]);
+    expect(parseProgress(JSON.stringify(before))).toEqual(base);
+    expect(parseProgress(JSON.stringify({ ...before, flowBest: 5 }))).toEqual({ ...base, flowBest: 5 });
+  });
+
+  it('are 0 for a bad stored score, and the other progress stays', () => {
+    for (const bad of ['7', 0, -3, 2.5, 100_000_001, null, [], {}, true]) {
+      const read = parseProgress(saved({ sweepBest: bad, sweepBestTile: 40 }));
+      expect(read.sweepBest, JSON.stringify(bad)).toBe(0);
+      expect(read.sweepBestTile).toBe(40);
+      expect(read.solved).toEqual([4]);
+      expect(read.best).toEqual({ '46/..': 3 });
+    }
+  });
+
+  it('are 0 for a stored tile that no gold tile can be', () => {
+    for (const bad of ['80', 0, -10, 5, 10.5, 30, 100, 15, 2 ** 40, null, [], {}, true]) {
+      const read = parseProgress(saved({ sweepBest: 500, sweepBestTile: bad }));
+      expect(read.sweepBestTile, JSON.stringify(bad)).toBe(0);
+      expect(read.sweepBest).toBe(500);
+    }
+    for (const good of [10, 20, 40, 160, 640, 10 * 2 ** 20]) expect(parseProgress(saved({ sweepBestTile: good })).sweepBestTile).toBe(good);
+  });
+
+  it('keep the highest of each over runs, apart from each other', () => {
+    const progress = recordSweep(recordSweep(recordSweep(EMPTY_PROGRESS, 900, 80), 1500, 40), 400, 160);
+    expect([progress.sweepBest, progress.sweepBestTile]).toEqual([1500, 160]);
+    expect(recordSweep(progress, 10, 10)).toEqual(progress);
+  });
+
+  it('leave the levels, the dailies and Flow alone', () => {
+    const before = recordFlow(recordDaily(base, '2026-12-02', 9, 1), 3);
+    expect(recordSweep(before, 300, 40)).toEqual({ ...before, sweepBest: 300, sweepBestTile: 40 });
+  });
+});
+
 describe('board keys', () => {
   it('read the symbol of every tile kind, a wall and a stone', () => {
     const saved = recordSolve(EMPTY_PROGRESS, 61, 'aX*D#/1.i/9.5', 5, 2);
@@ -147,7 +197,7 @@ describe('progress saved on earlier boards', () => {
 describe('parseProgressV1', () => {
   it('reads solved n as levels 1 to n and carries bests and dailies over', () => {
     const read = parseProgressV1('{"solved":4,"best":{"46/..":3},"daily":{"2026-12-02":7}}');
-    expect(read).toEqual({ solved: [1, 2, 3, 4], best: { '46/..': 3 }, daily: { '2026-12-02': 7 }, stars: {}, dailyStars: {}, flowBest: 0 });
+    expect(read).toEqual({ solved: [1, 2, 3, 4], best: { '46/..': 3 }, daily: { '2026-12-02': 7 }, stars: {}, dailyStars: {}, flowBest: 0, sweepBest: 0, sweepBestTile: 0 });
     expect(parseProgressV1('{"solved":0,"best":{},"daily":{}}')).toEqual(EMPTY_PROGRESS);
   });
 

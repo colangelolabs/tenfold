@@ -1,5 +1,6 @@
 /** Words for what the game shows and says: stars, cells, the result of a swipe, hints and streaks. */
 import { type Board, type Dir, type Level, digitOf, DOUBLER, EMPTY, isFrozen, STONE, WALL, WILD } from './engine/board.ts';
+import { isGold } from './engine/sweep.ts';
 import type { Outcome, Refusal } from './engine/swipe.ts';
 
 export const starsText = (stars: number): string => '★'.repeat(stars) + '☆'.repeat(3 - stars);
@@ -86,3 +87,47 @@ export const dropText = (digit: number, row: number, col: number): string => `Ne
 
 /** What a Flow run made in all: its tens and its swipes. */
 export const flowTotalsText = (totalTens: number, swipes: number): string => `${plural(totalTens, 'ten')} in ${plural(swipes, 'swipe')}.`;
+
+/** The one line of rules under Sweep's board. */
+export const sweepRulesText = 'Swipe to slide every tile. Digits merge up to ten. Gold tiles merge with their equal.';
+
+/** The goal stat of the Sweep screen: the goal to make, then the highest tile made once it is. */
+export const sweepGoalText = (goal: number, top: number): { readonly label: string; readonly value: string } =>
+  top >= goal ? { label: 'Top tile', value: String(top) } : { label: 'Goal', value: `Make ${goal}` };
+
+/** The notice when the goal tile is first made. */
+export const sweepGoalNoticeText = (goal: number): string => `${goal}! Keep going.`;
+
+/** The Sweep button's lines under its name: the best score and the best tile; none before there is a score, and no tile line before there is a gold tile. */
+export const sweepBestLines = (score: number, tile: number): readonly string[] => (score > 0 ? [`Best ${score}`, ...(tile > 0 ? [`Tile ${tile}`] : [])] : []);
+
+/** The Sweep button's label for a screen reader. */
+export const sweepButtonLabel = (score: number, tile: number): string =>
+  score > 0 ? `Sweep, best score ${score}${tile > 0 ? `, best tile ${tile}` : ''}` : 'Sweep';
+
+/** What a Sweep swipe did, for a screen reader: its direction, the gold tiles it made, the drop and the score. */
+export function sweepSwipeText(dir: Dir, made: readonly number[], drop: { readonly digit: number; readonly row: number; readonly col: number } | null, score: number): string {
+  const gold = made.filter(isGold);
+  return [
+    `Swiped ${dir}.`,
+    gold.length > 0 && `Made ${gold.join(', ')}.`,
+    drop && dropText(drop.digit, drop.row, drop.col),
+    `Score ${score}.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+/** What a Sweep run reached, for the end dialog: the highest gold tile and the swipes. */
+export const sweepTotalsText = (top: number, swipes: number): string =>
+  `${top > 0 ? `Best tile ${top}` : 'No gold tile'} in ${plural(swipes, 'swipe')}.`;
+
+/** The end dialog's line on the best score: a new one, or the saved one. */
+export const sweepBestScoreText = (isNew: boolean, best: number): string => (isNew ? 'New best score!' : `Best score: ${best}`);
+
+/** What a Sweep swipe that changed nothing says. */
+export const sweepRefusedText = (dir: Dir): string => `Nothing moves ${dir}.`;
+
+/** The Sweep board's label: what it is, how many tiles it holds and how to play with the keyboard. */
+export const sweepBoardLabel = (side: number, tiles: number): string =>
+  `Sweep board, ${side} rows by ${side} columns, ${plural(tiles, 'tile')}. The arrow keys swipe the whole board.`;

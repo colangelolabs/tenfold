@@ -1,5 +1,5 @@
 /**
- * A seeded generator (mulberry32), shared by the level generator and Flow, so a
+ * A seeded generator (mulberry32), shared by the level generator, Flow and Sweep, so a
  * seed always gives the same stream.
  */
 export interface Rng {
@@ -19,6 +19,23 @@ export function step(state: number): { readonly state: number; readonly value: n
   t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
   return { state: next, value: ((t ^ (t >>> 14)) >>> 0) / 4294967296 };
 }
+
+/** A stream of floats over a state, read off as it goes; `state` is where it stands, for a caller that keeps it as data. */
+export function stream(state: number) {
+  let current = state;
+  return {
+    next(): number {
+      const drawn = step(current);
+      current = drawn.state;
+      return drawn.value;
+    },
+    get state(): number {
+      return current;
+    },
+  };
+}
+
+export type Stream = ReturnType<typeof stream>;
 
 export function createRng(seed: number): Rng {
   let state = seed | 0;

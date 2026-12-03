@@ -1,6 +1,8 @@
 /**
  * Pointer (touch and mouse) and keyboard input, reduced to previews, swipes
- * and commands. It holds no rule: the caller decides what a swipe does.
+ * and commands. It holds no rule: the caller decides what a swipe does. In
+ * whole-board mode a swipe has a direction only: it starts anywhere, arrow keys
+ * swipe without a selection, and there are no previews and no cursor.
  */
 import { CONFIG } from './config.ts';
 import type { Dir, Pos } from './engine/board.ts';
@@ -12,7 +14,7 @@ export interface InputHandlers {
   enabled(): boolean;
   /** A drag points at a direction past the threshold; null when it falls back under it or ends. */
   onPreview(from: Pos, dir: Dir | null): void;
-  /** A drag ended past the threshold, or Shift with an arrow key was pressed. */
+  /** A drag ended past the threshold, or Shift with an arrow key was pressed; in whole-board mode, any arrow key. */
   onSwipe(row: number, col: number, dir: Dir): void;
   onCursor(row: number, col: number): void;
   onCommand(command: Command): void;
@@ -53,11 +55,12 @@ export function attachInput(
   board: HTMLElement,
   grid: HTMLElement,
   handlers: InputHandlers,
-): { setSize(rows: number, cols: number): void; resetCursor(): void } {
+): { setSize(rows: number, cols: number): void; setWholeBoard(whole: boolean): void; resetCursor(): void } {
   let rows = 1;
   let cols = 1;
   let cursor: Pos = { row: 0, col: 0 };
   let drag: Drag | null = null;
+  let whole = false;
 
   const clamp = (n: number, size: number) => Math.min(size - 1, Math.max(0, n));
   const cellAt = (x: number, y: number): Pos => {
@@ -72,7 +75,7 @@ export function attachInput(
     if (!drag || event.pointerId !== drag.id) return;
     const { from, dir } = drag;
     drag = null;
-    if (dir) handlers.onPreview(from, null);
+    if (dir && !whole) handlers.onPreview(from, null);
     if (dir && commit) handlers.onSwipe(from.row, from.col, dir);
   };
 
@@ -80,8 +83,10 @@ export function attachInput(
     if (!handlers.enabled() || (event.pointerType === 'mouse' && event.button !== 0)) return;
     const from = cellAt(event.clientX, event.clientY);
     drag = { id: event.pointerId, x: event.clientX, y: event.clientY, from, dir: null };
-    cursor = from;
-    handlers.onCursor(from.row, from.col);
+    if (!whole) {
+      cursor = from;
+      handlers.onCursor(from.row, from.col);
+    }
     board.setPointerCapture(event.pointerId);
   });
 
@@ -102,7 +107,7 @@ export function attachInput(
             : 'up';
     if (dir === drag.dir) return;
     drag.dir = dir;
-    handlers.onPreview(drag.from, dir);
+    if (!whole) handlers.onPreview(drag.from, dir);
   });
 
   board.addEventListener('pointerup', (event) => endDrag(event, true));
@@ -119,7 +124,7 @@ export function attachInput(
     const dir = ARROWS[event.key];
     if (!dir || !handlers.enabled()) return;
     event.preventDefault();
-    if (event.shiftKey) {
+    if (whole || event.shiftKey) {
       handlers.onSwipe(cursor.row, cursor.col, dir);
     } else {
       const [dr, dc] = MOVES[dir];
@@ -132,6 +137,10 @@ export function attachInput(
     setSize(nextRows, nextCols) {
       rows = nextRows;
       cols = nextCols;
+      drag = null;
+    },
+    setWholeBoard(next) {
+      whole = next;
       drag = null;
     },
     resetCursor() {

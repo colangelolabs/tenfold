@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Tenfold</title>
-    <meta name="description" content="Tenfold, a number puzzle: swipe tiles together to make ten and clear every number, across 100 levels and a daily, or keep the board from filling up in Flow." />
+    <meta name="description" content="Tenfold, a number puzzle: swipe tiles together to make ten and clear every number, across 100 levels and a daily, keep the board from filling up in Flow, or swipe the whole board to stack tens in Sweep." />
     <meta name="theme-color" content="#14213d" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
@@ -18,6 +18,7 @@
         <div class="modes">
           <button id="daily" type="button" class="primary"></button>
           <button id="flow" type="button" class="primary"></button>
+          <button id="sweep" type="button" class="primary"></button>
         </div>
         <p id="daily-next" class="help" hidden></p>
         <div id="level-grid" class="level-grid" role="group" aria-label="Levels"></div>
@@ -43,6 +44,12 @@
           <div class="stat"><span class="label">Best</span><span id="flow-best" class="value">-</span></div>
         </div>
 
+        <div id="sweep-stats" class="stats" hidden>
+          <div class="stat"><span class="label">Score</span><span id="sweep-score" class="value">0</span></div>
+          <div class="stat"><span class="label">Best</span><span id="sweep-best" class="value">-</span></div>
+          <div class="stat"><span id="sweep-goal-label" class="label">Goal</span><span id="sweep-goal" class="value">-</span></div>
+        </div>
+
         <div id="board" class="board" tabindex="0" role="group" aria-label="Game board">
           <div id="grid" class="grid"></div>
         </div>
@@ -55,7 +62,7 @@
           </div>
         </div>
 
-        <p id="flow-notice" class="legend notice" hidden></p>
+        <p id="notice" class="legend notice" hidden></p>
         <p id="hint" class="legend" hidden></p>
         <p id="note" class="legend" hidden></p>
         <div class="actions">
@@ -88,7 +95,7 @@
 
       <div id="lost" class="overlay" role="dialog" aria-modal="true" aria-labelledby="lost-title" hidden>
         <div class="dialog">
-          <h2 id="lost-title">Board full</h2>
+          <h2 id="lost-title"></h2>
           <p id="lost-round" class="final"></p>
           <p id="lost-summary" class="help"></p>
           <p id="lost-best" class="help"></p>

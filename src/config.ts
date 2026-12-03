@@ -14,8 +14,8 @@ export const CONFIG = {
   hintSliceStates: 300,
   /** Delay between one earned star landing and the next on the win dialog. */
   starLandMs: 280,
-  /** How long the notice after a Flow round stays on screen. */
-  flowNoticeMs: 3000,
+  /** How long the notice after a Flow round or Sweep's goal tile stays on screen. */
+  noticeMs: 3000,
   /** Shortest time between checks for a new version when the page returns to view. */
   updateCheckMs: 5 * 60 * 1000,
   /** Vibration patterns in milliseconds, on phones that have it. */

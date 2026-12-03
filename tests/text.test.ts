@@ -2,7 +2,23 @@ import { describe, expect, it } from 'vitest';
 import { LEVELS } from '../src/levels/levels.ts';
 import { DAILY_POOL } from '../src/levels/daily-pool.ts';
 import { parseBoard } from '../src/engine/board.ts';
-import { dropText, flowTotalsText, legendText, lineUnder, roundNoticeText } from '../src/text.ts';
+import {
+  dropText,
+  flowTotalsText,
+  legendText,
+  lineUnder,
+  roundNoticeText,
+  sweepBestLines,
+  sweepBestScoreText,
+  sweepBoardLabel,
+  sweepButtonLabel,
+  sweepGoalNoticeText,
+  sweepGoalText,
+  sweepRefusedText,
+  sweepRulesText,
+  sweepSwipeText,
+  sweepTotalsText,
+} from '../src/text.ts';
 import { board, mechanicsOf } from './helpers.ts';
 
 /** The longest legend that fits under the board without pushing the buttons off a small phone. */
@@ -91,5 +107,57 @@ describe('Flow words', () => {
 
   it('says what dropped and where in few words, counting from 1', () => {
     expect(dropText(7, 0, 4)).toBe('New 7, row 1, column 5.');
+  });
+});
+
+describe('Sweep words', () => {
+  it('keeps the rules line short enough to sit under the board', () => {
+    expect(sweepRulesText.length).toBeLessThanOrEqual(130);
+    expect(sweepRulesText).toBe('Swipe to slide every tile. Digits merge up to ten. Gold tiles merge with their equal.');
+  });
+
+  it('shows the goal to make, then the top tile once the goal is made', () => {
+    expect(sweepGoalText(160, 0)).toEqual({ label: 'Goal', value: 'Make 160' });
+    expect(sweepGoalText(160, 80)).toEqual({ label: 'Goal', value: 'Make 160' });
+    expect(sweepGoalText(160, 160)).toEqual({ label: 'Top tile', value: '160' });
+    expect(sweepGoalText(160, 640)).toEqual({ label: 'Top tile', value: '640' });
+  });
+
+  it('cheers the goal tile and sends the player on', () => {
+    expect(sweepGoalNoticeText(160)).toBe('160! Keep going.');
+  });
+
+  it('puts the best score and tile on the button once there is a score, and says the same to a screen reader', () => {
+    expect(sweepBestLines(1240, 80)).toEqual(['Best 1240', 'Tile 80']);
+    expect(sweepBestLines(3, 0)).toEqual(['Best 3']);
+    expect(sweepBestLines(0, 0)).toEqual([]);
+    expect(sweepButtonLabel(1240, 80)).toBe('Sweep, best score 1240, best tile 80');
+    expect(sweepButtonLabel(3, 0)).toBe('Sweep, best score 3');
+    expect(sweepButtonLabel(0, 0)).toBe('Sweep');
+  });
+
+  it('says a swipe in few words: direction, the gold tiles made, what dropped and the score', () => {
+    expect(sweepSwipeText('left', [], null, 12)).toBe('Swiped left. Score 12.');
+    expect(sweepSwipeText('up', [3, 10, 20], { digit: 2, row: 1, col: 4 }, 340)).toBe('Swiped up. Made 10, 20. New 2, row 2, column 5. Score 340.');
+    expect(sweepSwipeText('down', [4, 6], { digit: 7, row: 0, col: 0 }, 5)).toBe('Swiped down. New 7, row 1, column 1. Score 5.');
+  });
+
+  it('says a swipe that moved nothing', () => {
+    expect(sweepRefusedText('right')).toBe('Nothing moves right.');
+  });
+
+  it('sums a run up as its best tile and swipes, singular where it is one', () => {
+    expect(sweepTotalsText(80, 142)).toBe('Best tile 80 in 142 swipes.');
+    expect(sweepTotalsText(0, 1)).toBe('No gold tile in 1 swipe.');
+  });
+
+  it('says whether the best score is new', () => {
+    expect(sweepBestScoreText(true, 900)).toBe('New best score!');
+    expect(sweepBestScoreText(false, 900)).toBe('Best score: 900');
+  });
+
+  it('labels the board with its size, its tiles and the keys', () => {
+    expect(sweepBoardLabel(5, 7)).toBe('Sweep board, 5 rows by 5 columns, 7 tiles. The arrow keys swipe the whole board.');
+    expect(sweepBoardLabel(5, 1)).toContain('1 tile.');
   });
 });

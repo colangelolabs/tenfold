@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "levels": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/levels/generate.ts",
-    "flow:sim": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/flow/simulate.ts"
+    "flow:sim": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/flow/simulate.ts",
+    "sweep:sim": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/sweep/simulate.ts"
   },
   "devDependencies": {
     "typescript": "7.0.2",
