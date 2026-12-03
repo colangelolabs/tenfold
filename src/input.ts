@@ -15,6 +15,12 @@ export interface InputHandlers {
   /** A drag ended past the threshold, or Shift with an arrow key was pressed. */
   onSwipe(row: number, col: number, dir: Dir): void;
   onCursor(row: number, col: number): void;
+  /** True when a press and a lift on the board is a tap, with no swipes. */
+  tapMode(): boolean;
+  /** In tap mode: a press began at `from` and the pointer is over `over`, null off the board; null when it ended or was cancelled. */
+  onHold(hold: { readonly from: Pos; readonly over: Pos | null } | null): void;
+  /** In tap mode: the pointer lifted over `over`, null off the board, after pressing at `from`. */
+  onTap(from: Pos, over: Pos | null): void;
   onCommand(command: Command): void;
 }
 
@@ -47,6 +53,9 @@ interface Drag {
   readonly y: number;
   readonly from: Pos;
   dir: Dir | null;
+  /** Tap mode: the cell under the pointer as of the last move, null off the board. */
+  over: Pos | null;
+  readonly tap: boolean;
 }
 
 export function attachInput(
@@ -68,10 +77,20 @@ export function attachInput(
     };
   };
 
+  const cellUnder = (x: number, y: number): Pos | null => {
+    const rect = grid.getBoundingClientRect();
+    return x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom ? null : cellAt(x, y);
+  };
+
   const endDrag = (event: PointerEvent, commit: boolean) => {
     if (!drag || event.pointerId !== drag.id) return;
-    const { from, dir } = drag;
+    const { from, dir, tap } = drag;
     drag = null;
+    if (tap) {
+      handlers.onHold(null);
+      if (commit) handlers.onTap(from, cellUnder(event.clientX, event.clientY));
+      return;
+    }
     if (dir) handlers.onPreview(from, null);
     if (dir && commit) handlers.onSwipe(from.row, from.col, dir);
   };
@@ -79,14 +98,23 @@ export function attachInput(
   board.addEventListener('pointerdown', (event) => {
     if (!handlers.enabled() || (event.pointerType === 'mouse' && event.button !== 0)) return;
     const from = cellAt(event.clientX, event.clientY);
-    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, from, dir: null };
+    const tap = handlers.tapMode();
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, from, dir: null, over: from, tap };
     cursor = from;
     handlers.onCursor(from.row, from.col);
     board.setPointerCapture(event.pointerId);
+    if (tap) handlers.onHold({ from, over: from });
   });
 
   board.addEventListener('pointermove', (event) => {
     if (!drag || event.pointerId !== drag.id) return;
+    if (drag.tap) {
+      const over = cellUnder(event.clientX, event.clientY);
+      if (over?.row === drag.over?.row && over?.col === drag.over?.col) return;
+      drag.over = over;
+      handlers.onHold({ from: drag.from, over });
+      return;
+    }
     const dx = event.clientX - drag.x;
     const dy = event.clientY - drag.y;
     const threshold = Math.max(CONFIG.input.minSwipePx, (grid.getBoundingClientRect().width / cols) * CONFIG.input.swipeFraction);

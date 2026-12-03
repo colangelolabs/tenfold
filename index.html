@@ -18,6 +18,7 @@
         <div class="modes">
           <button id="daily" type="button" class="primary"></button>
           <button id="flow" type="button" class="primary"></button>
+          <button id="cascade" type="button" class="primary"></button>
         </div>
         <p id="daily-next" class="help" hidden></p>
         <div id="level-grid" class="level-grid" role="group" aria-label="Levels"></div>
@@ -41,6 +42,13 @@
           <div class="stat"><span class="label">Round</span><span id="flow-round" class="value">-</span></div>
           <div class="stat"><span class="label">Tens</span><span id="flow-tens" class="value">-</span></div>
           <div class="stat"><span class="label">Best</span><span id="flow-best" class="value">-</span></div>
+        </div>
+
+        <div id="cascade-stats" class="stats" hidden>
+          <div class="stat"><span class="label">Score</span><span id="cascade-score" class="value">0</span></div>
+          <div class="stat"><span class="label">Best</span><span id="cascade-best" class="value">-</span></div>
+          <div class="stat"><span class="label">Tens</span><span id="cascade-tens" class="value">0</span></div>
+          <div class="stat"><span class="label">Highest</span><span id="cascade-highest" class="value">-</span></div>
         </div>
 
         <div id="board" class="board" tabindex="0" role="group" aria-label="Game board">
@@ -88,7 +96,7 @@
 
       <div id="lost" class="overlay" role="dialog" aria-modal="true" aria-labelledby="lost-title" hidden>
         <div class="dialog">
-          <h2 id="lost-title">Board full</h2>
+          <h2 id="lost-title"></h2>
           <p id="lost-round" class="final"></p>
           <p id="lost-summary" class="help"></p>
           <p id="lost-best" class="help"></p>
