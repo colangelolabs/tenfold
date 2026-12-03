@@ -4,19 +4,21 @@ import { CONFIG } from './config.ts';
 import { type Board, cellAt, type Dir, EMPTY, type Level, levelKey, type Pos, stoneCount, tileCount, wallCount } from './engine/board.ts';
 import { dailyIndex, dailyStreak, msUntilNextDaily, utcDate } from './engine/daily.ts';
 import { applyFlowSwipe, type FlowState, flowGoal, roundToRecord, startFlow } from './engine/flow.ts';
+import { applyLinkPath, extension, givesMove, isTen, type LinkState, linkGoal, pathSum, samePos, startLink, tenScore } from './engine/link.ts';
 import { applySwipe, type GameState, isWon, markHinted, restart, starsFor, starsOf, startLevel, swipeCount, undo } from './engine/game.ts';
 import { RULES } from './engine/rules.ts';
 import { solve, startSolve, startStuckSearch } from './engine/solver.ts';
 import { applyOutcome, type Outcome, outcomeOf } from './engine/swipe.ts';
 import { buzz } from './haptics.ts';
 import { attachInput, type Command } from './input.ts';
+import { attachLinkInput } from './link-input.ts';
 import { DAILY_POOL } from './levels/daily-pool.ts';
 import { LEVELS } from './levels/levels.ts';
 import { levelState, nextLevel, recordDaily, recordFlow, recordSolve } from './progress.ts';
 import { BoardView } from './render.ts';
 import { resultText, shareResult } from './share.ts';
 import { dropLegacyScores, loadProgress, saveProgress } from './storage.ts';
-import { cellText, clockText, dropText, flowTotalsText, hintCostText, hintMoveText, lineUnder, outcomeText, plural, roundNoticeText, starsText, streakText } from './text.ts';
+import { cellText, clockText, dropText, flowTotalsText, hintCostText, hintMoveText, lineUnder, linkRoundText, linkRulesText, linkTenText, linkTotalsText, outcomeText, plural, roundNoticeText, starsText, streakText } from './text.ts';
 import { checkDue, createUpdateState, stampText } from './update.ts';
 import type { UpdateAction } from './update.ts';
 
@@ -44,6 +46,7 @@ const els = {
   daily: $('daily'),
   dailyNext: $('daily-next'),
   flow: $('flow'),
+  link: $('link'),
   game: $('game'),
   board: $('board'),
   grid: $('grid'),
@@ -57,6 +60,18 @@ const els = {
   flowTens: $('flow-tens'),
   flowBest: $('flow-best'),
   flowNotice: $('flow-notice'),
+  linkStats: $('link-stats'),
+  linkRound: $('link-round'),
+  linkMoves: $('link-moves'),
+  linkScore: $('link-score'),
+  linkBest: $('link-best'),
+  linkGoal: $('link-goal'),
+  linkBar: $('link-bar'),
+  linkPoints: $('link-points'),
+  linkReadout: $('link-readout'),
+  linkSum: $('link-sum'),
+  linkGain: $('link-gain'),
+  linkFloat: $('link-float'),
   hint: $('hint'),
   note: $('note'),
   showHint: $('show-hint'),
@@ -74,6 +89,7 @@ const els = {
   share: $('share'),
   shareStatus: $('share-status'),
   lost: $('lost'),
+  lostTitle: $('lost-title'),
   lostRound: $('lost-round'),
   lostSummary: $('lost-summary'),
   lostBest: $('lost-best'),
@@ -100,12 +116,30 @@ const input = attachInput(els.board, els.grid, {
   onCommand: runCommand,
 });
 
+const linkInput = attachLinkInput(els.board, els.grid, {
+  enabled: () => link !== null && !busy && dialog === null,
+  onStart: (pos) => {
+    linkPath = [pos];
+    playClear(0);
+    renderPath();
+  },
+  onEnter: extendPath,
+  onEnd: finishPath,
+});
+
 let progress = loadProgress();
 let session: Session | null = null;
 /** The Flow run in play; at most one of `session` and `flow` is set. */
 let flow: FlowState | null = null;
 /** The best Flow round saved when the run began. */
 let flowStartBest = 0;
+/** The Link run in play; at most one of `session`, `flow` and `link` is set. */
+let link: LinkState | null = null;
+/** The path being dragged on the Link board. */
+let linkPath: Pos[] = [];
+/** The best Link score since the page loaded, and the best when the run began. */
+let linkBest = 0;
+let linkStartBest = 0;
 let noticeTimer: number | undefined;
 let lastNumber = 1;
 /** Bumped whenever the board changes under an animation, a stuck check or a hint search, so a late one gives up. */
@@ -229,9 +263,20 @@ function renderFlow(): void {
   els.flow.setAttribute('aria-label', progress.flowBest > 0 ? `Flow, best round ${progress.flowBest}` : 'Flow');
 }
 
+function renderLink(): void {
+  const title = document.createElement('span');
+  title.textContent = 'Link';
+  const best = document.createElement('span');
+  best.className = 'streak';
+  best.textContent = linkBest > 0 ? `Best ${linkBest}` : '';
+  els.link.replaceChildren(title, best);
+  els.link.setAttribute('aria-label', linkBest > 0 ? `Link, best score ${linkBest}` : 'Link');
+}
+
 function renderLevels(): void {
   renderDaily();
   renderFlow();
+  renderLink();
   els.levelGrid.replaceChildren(...LEVELS.map((_, index) => levelButton(index + 1)));
 }
 
@@ -247,6 +292,9 @@ function takeUpdate(action: UpdateAction): void {
 function showLevels(): void {
   session = null;
   flow = null;
+  link = null;
+  linkPath = [];
+  view.setPath([]);
   clearTimeout(noticeTimer);
   busy = false;
   epoch++;
@@ -293,15 +341,18 @@ function redraw(current: Session, message: string): void {
   announce(`${message} ${plural(swipeCount(state), 'swipe')}, par ${level.par}.`);
 }
 
-/** Shows the game screen's parts for a level or for Flow. */
-function setFlowScreen(on: boolean): void {
+/** Shows the game screen's parts for a level, for Flow or for Link. */
+function setScreen(kind: 'level' | 'flow' | 'link'): void {
   clearTimeout(noticeTimer);
   els.flowNotice.textContent = '';
-  els.levelStats.hidden = on;
-  els.flowStats.hidden = !on;
-  els.flowNotice.hidden = !on;
-  els.undo.hidden = on;
-  els.showHint.hidden = on;
+  els.levelStats.hidden = kind !== 'level';
+  els.flowStats.hidden = kind !== 'flow';
+  els.linkStats.hidden = kind !== 'link';
+  els.linkGoal.hidden = kind !== 'link';
+  els.linkReadout.hidden = kind !== 'link';
+  els.flowNotice.hidden = kind === 'level';
+  els.undo.hidden = kind !== 'level';
+  els.showHint.hidden = kind !== 'level';
   els.hint.hidden = true;
   els.note.hidden = true;
 }
@@ -312,7 +363,10 @@ function startSession(mode: Mode): void {
   const state = startLevel(level);
   session = { mode, level, state, startBest: bestOf(mode), dead: new Set() };
   flow = null;
-  setFlowScreen(false);
+  link = null;
+  linkPath = [];
+  view.setPath([]);
+  setScreen('level');
   busy = false;
   epoch++;
   clearChain = 0;
@@ -353,6 +407,9 @@ function redrawFlow(state: FlowState, message: string, drop?: Pos): void {
 /** Starts a new Flow run from a fresh seed. */
 function beginFlow(): void {
   session = null;
+  link = null;
+  linkPath = [];
+  view.setPath([]);
   flow = startFlow(crypto.getRandomValues(new Uint32Array(1))[0]);
   flowStartBest = progress.flowBest;
   busy = false;
@@ -361,7 +418,7 @@ function beginFlow(): void {
   closeDialogs();
   els.stuck.hidden = true;
   showScreen('game');
-  setFlowScreen(true);
+  setScreen('flow');
   els.title.textContent = 'Flow';
   view.setSize(flow.board.rows, flow.board.cols);
   input.setSize(flow.board.rows, flow.board.cols);
@@ -385,6 +442,7 @@ function showNotice(text: string): void {
 }
 
 function showLost(state: FlowState): void {
+  els.lostTitle.textContent = 'Board full';
   els.lostRound.textContent = `Round ${state.round}`;
   els.lostSummary.textContent = flowTotalsText(state.totalTens, state.swipes);
   els.lostBest.textContent = state.round > flowStartBest ? 'New best round!' : `Best round: ${progress.flowBest}`;
@@ -429,6 +487,164 @@ async function handleFlowSwipe(row: number, col: number, dir: Dir): Promise<void
     await sleep(stepMs());
     if (token === epoch) showLost(state);
   }
+}
+
+/** The Link board's aria label; the keyboard is not wired for Link yet, so it says how to play with a pointer. */
+const LINK_LABEL = 'Link board. Drag through touching tiles that add up to ten.';
+
+function renderLinkHud(state: LinkState): void {
+  const goal = linkGoal(state.round);
+  els.linkRound.textContent = String(state.round);
+  els.linkMoves.textContent = String(state.moves);
+  els.linkScore.textContent = String(state.score);
+  els.linkBest.textContent = linkBest > 0 ? String(linkBest) : '-';
+  els.linkPoints.textContent = `${state.points} / ${goal}`;
+  els.linkBar.style.width = `${Math.min(100, (state.points / goal) * 100)}%`;
+}
+
+/** Draws the path being dragged, the running sum and what a ten of it would score. */
+function renderPath(): void {
+  if (!link) return;
+  const ten = isTen(link.board, linkPath);
+  const tiles = linkPath.length;
+  view.setPath(linkPath, ten);
+  els.linkSum.textContent = tiles === 0 ? `Make ${RULES.target}` : String(pathSum(link.board, linkPath));
+  els.linkSum.dataset.state = tiles === 0 ? 'idle' : ten ? 'ten' : 'open';
+  els.linkGain.textContent = ten ? `+${tenScore(tiles)}${givesMove(tiles) ? ' +1 move' : ''}` : '';
+}
+
+/** Draws the settled board of a Link run with its labels. */
+function redrawLink(state: LinkState, message: string): void {
+  view.setBoard(state.board);
+  view.setPath([]);
+  renderLinkHud(state);
+  renderPath();
+  els.board.setAttribute('aria-label', LINK_LABEL);
+  announce(message);
+}
+
+/** Starts a new Link run from a fresh seed. */
+function beginLink(): void {
+  session = null;
+  flow = null;
+  link = startLink(crypto.getRandomValues(new Uint32Array(1))[0]);
+  linkPath = [];
+  linkStartBest = linkBest;
+  busy = false;
+  epoch++;
+  clearChain = 0;
+  closeDialogs();
+  els.stuck.hidden = true;
+  showScreen('game');
+  setScreen('link');
+  els.title.textContent = 'Link';
+  els.hint.textContent = linkRulesText();
+  els.hint.hidden = false;
+  view.setSize(link.board.rows, link.board.cols);
+  linkInput.setSize(link.board.rows, link.board.cols);
+  redrawLink(link, `Link. Round 1: ${linkGoal(1)} points.`);
+  els.board.focus({ preventScroll: true });
+}
+
+/** The pointer entered a tile: it joins the path, takes the last tile off when it is the one before it, or is refused for passing ten. */
+function extendPath(pos: Pos): void {
+  if (!link) return;
+  const last = linkPath[linkPath.length - 1];
+  if (!last || samePos(last, pos)) return;
+  if (linkPath.length >= 2 && samePos(linkPath[linkPath.length - 2], pos)) {
+    linkPath.pop();
+    playMove();
+  } else {
+    const result = extension(link.board, linkPath, pos);
+    if (result === 'too-large') {
+      view.shake(pos);
+      buzz('refused');
+    }
+    if (result !== 'ok') return;
+    linkPath.push(pos);
+    playClear(linkPath.length - 1);
+  }
+  renderPath();
+}
+
+/** The pointer was released: a ten is played, anything else is dropped with no cost. */
+function finishPath(commit: boolean): void {
+  const path = linkPath;
+  linkPath = [];
+  if (link && commit && isTen(link.board, path)) void playLink(path);
+  else renderPath();
+}
+
+/** Floats the points a ten made over the middle of its tiles; a long ten gets a bigger moment. */
+function showGain(path: readonly Pos[], gained: number, moveBack: boolean): void {
+  const element = els.linkFloat;
+  const at = view.centroid(path);
+  element.style.left = `${at.x}px`;
+  element.style.top = `${at.y}px`;
+  element.textContent = `+${gained}`;
+  if (moveBack) {
+    const extra = document.createElement('small');
+    extra.textContent = '+1 move';
+    element.append(extra);
+  }
+  element.classList.remove('show', 'big');
+  void element.offsetWidth;
+  element.classList.add('show');
+  element.classList.toggle('big', moveBack);
+  if (moveBack) {
+    els.board.classList.remove('fx-flash');
+    void els.board.offsetWidth;
+    els.board.classList.add('fx-flash');
+  }
+}
+
+async function playLink(path: readonly Pos[]): Promise<void> {
+  const current = link;
+  if (!current || busy || dialog) return;
+  const step = applyLinkPath(current, path);
+  if (!step.played) {
+    renderPath();
+    return;
+  }
+  const { state } = step;
+  link = state;
+  linkBest = Math.max(linkBest, state.score);
+  const token = ++epoch;
+  busy = true;
+  view.setPath([]);
+  renderPath();
+  renderLinkHud(state);
+  showGain(path, step.gained, step.moveBack);
+  if (step.moveBack) playWin();
+  else playClear(path.length);
+  buzz('clear');
+  view.setBoard(current.board, { pop: step.cleared });
+  await sleep(stepMs());
+  if (token !== epoch) return;
+  const every = state.board.cells.map((_, i) => ({ row: Math.floor(i / state.board.cols), col: i % state.board.cols }));
+  view.setBoard(state.board, step.reshuffled ? { drop: every } : { falls: step.falls, rain: step.fresh });
+  await sleep(stepMs() * 1.4);
+  if (token !== epoch) return;
+  const notes = [
+    step.roundWon && linkRoundText(state.round - 1, linkGoal(state.round)),
+    step.reshuffled && 'No ten was left, so the tiles were shuffled.',
+  ].filter((note): note is string => typeof note === 'string');
+  announce([linkTenText(path.length, step.gained, step.moveBack), ...notes].join(' '));
+  busy = state.over;
+  if (notes.length > 0) showNotice(notes.join(' '));
+  if (state.over) {
+    await sleep(stepMs());
+    if (token === epoch) showLinkOver(state);
+  }
+}
+
+function showLinkOver(state: LinkState): void {
+  els.lostTitle.textContent = 'Out of moves';
+  els.lostRound.textContent = `Round ${state.round}`;
+  els.lostSummary.textContent = linkTotalsText(state.score, state.longest);
+  els.lostBest.textContent = state.score > linkStartBest ? 'New best score!' : `Best score this session: ${linkBest}`;
+  announce(`Out of moves. Round ${state.round}. ${linkTotalsText(state.score, state.longest)}`);
+  openDialog(els.lost, els.lostAgain);
 }
 
 /** Shows or hides the stuck banner, announcing it when it appears. */
@@ -612,10 +828,10 @@ function runCommand(command: Command): void {
     renderMute();
     return;
   }
-  if (!session && !flow) return;
+  if (!session && !flow && !link) return;
   if (command === 'back') showLevels();
-  else if (flow) {
-    if (command === 'restart') beginFlow();
+  else if (flow || link) {
+    if (command === 'restart') (flow ? beginFlow : beginLink)();
   } else if (command === 'hint') void showHint();
   else rewind(command === 'undo' ? undo : restart);
 }
@@ -640,12 +856,14 @@ async function share(): Promise<void> {
 function wireUp(): void {
   const setStepVar = () => document.documentElement.style.setProperty('--step-ms', `${stepMs()}ms`);
   setStepVar();
+  document.documentElement.style.setProperty('--float-ms', `${CONFIG.linkFloatMs}ms`);
   document.documentElement.style.setProperty('--star-ms', `${CONFIG.starLandMs}ms`);
   reducedMotion.addEventListener('change', setStepVar);
 
   els.daily.addEventListener('click', () => startSession({ kind: 'daily', date: utcDate(new Date()) }));
   els.flow.addEventListener('click', beginFlow);
-  els.lostAgain.addEventListener('click', beginFlow);
+  els.link.addEventListener('click', beginLink);
+  els.lostAgain.addEventListener('click', () => (link ? beginLink() : beginFlow()));
   $('lost-levels').addEventListener('click', showLevels);
   $('back').addEventListener('click', showLevels);
   $('win-levels').addEventListener('click', showLevels);

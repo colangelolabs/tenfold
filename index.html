@@ -18,6 +18,7 @@
         <div class="modes">
           <button id="daily" type="button" class="primary"></button>
           <button id="flow" type="button" class="primary"></button>
+          <button id="link" type="button" class="primary"></button>
         </div>
         <p id="daily-next" class="help" hidden></p>
         <div id="level-grid" class="level-grid" role="group" aria-label="Levels"></div>
@@ -43,8 +44,26 @@
           <div class="stat"><span class="label">Best</span><span id="flow-best" class="value">-</span></div>
         </div>
 
+        <div id="link-stats" class="stats" hidden>
+          <div class="stat"><span class="label">Round</span><span id="link-round" class="value">-</span></div>
+          <div class="stat"><span class="label">Moves</span><span id="link-moves" class="value">-</span></div>
+          <div class="stat"><span class="label">Score</span><span id="link-score" class="value">-</span></div>
+          <div class="stat"><span class="label">Best</span><span id="link-best" class="value">-</span></div>
+        </div>
+
+        <div id="link-goal" class="goal" hidden>
+          <div class="goal-track"><span id="link-bar" class="goal-bar"></span></div>
+          <span id="link-points" class="goal-text">0 / 0</span>
+        </div>
+
+        <div id="link-readout" class="readout" hidden aria-hidden="true">
+          <span id="link-sum" class="sum"></span>
+          <span id="link-gain" class="gain"></span>
+        </div>
+
         <div id="board" class="board" tabindex="0" role="group" aria-label="Game board">
           <div id="grid" class="grid"></div>
+          <div id="link-float" class="link-float" aria-hidden="true"></div>
         </div>
 
         <div id="stuck" class="banner" hidden>

@@ -1,4 +1,5 @@
 :root {
+  --good: #6be28f;
   --bg: #14213d;
   --panel: #1d2e52;
   --slot: #2b3a5c;
@@ -103,6 +104,7 @@ button:focus-visible,
 .modes {
   width: 100%;
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
 }
@@ -112,16 +114,20 @@ button:focus-visible,
   padding: 0 14px;
 }
 
+/* Daily has a row of its own, so its date and stars never wrap; Flow and Link share the row below. */
 #daily {
-  flex: 1;
+  flex: 1 1 100%;
 }
 
-#flow {
+#flow,
+#link {
+  flex: 1;
   min-width: 96px;
 }
 
 #daily,
-#flow {
+#flow,
+#link {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -228,11 +234,13 @@ button:focus-visible,
   white-space: nowrap;
 }
 
-#flow-stats {
+#flow-stats,
+#link-stats {
   gap: 6px;
 }
 
-#flow-stats .stat {
+#flow-stats .stat,
+#link-stats .stat {
   padding: 6px 8px;
 }
 
@@ -254,6 +262,7 @@ button:focus-visible,
   cursor: grab;
   /* Keeps the tiles' and arrows' z-index inside the board, below the dialog. */
   isolation: isolate;
+  position: relative;
 }
 
 .grid {
@@ -682,7 +691,220 @@ button:focus-visible,
   white-space: nowrap;
 }
 
+/* Link */
+
+.goal {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.goal-track {
+  flex: 1;
+  height: 14px;
+  border-radius: 7px;
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.goal-bar {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 7px;
+  background: var(--accent);
+  transition: width 200ms;
+}
+
+.goal-text {
+  min-width: 7ch;
+  text-align: right;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.readout {
+  /* Holds its height, so a path never moves the board. */
+  height: 3.4rem;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 12px;
+  line-height: 3.4rem;
+}
+
+.sum {
+  font-size: 2.6rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.sum[data-state='idle'] {
+  font-size: 1.2rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.sum[data-state='ten'] {
+  color: var(--good);
+}
+
+.gain {
+  font-size: 1.4rem;
+  font-weight: 800;
+  color: var(--good);
+}
+
+.path-line {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.path-line path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: calc(var(--cell) * 0.16);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.9;
+}
+
+/* The path's digits are drawn again above the line, so the line never hides one. */
+.path-line text {
+  fill: #0b1226;
+  font-family: inherit;
+  font-size: calc(var(--cell) * 0.46);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.board.is-ten .path-line path {
+  stroke: var(--good);
+}
+
+.cell[data-path] .tile {
+  box-shadow: 0 0 0 3px var(--accent);
+  color: transparent;
+}
+
+.board.is-ten .cell[data-path] .tile {
+  box-shadow: 0 0 0 3px var(--good);
+}
+
+.cell[data-path='head'] .tile {
+  box-shadow: 0 0 0 4px var(--text);
+}
+
+.link-float {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  top: 50%;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  font-size: 1.8rem;
+  font-weight: 800;
+  color: var(--text);
+  text-shadow: 0 2px 6px #0b1226, 0 0 3px #0b1226;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.link-float.show {
+  display: flex;
+  animation: float-up var(--float-ms) ease-out forwards;
+}
+
+.link-float.big {
+  font-size: 2.6rem;
+  color: var(--good);
+  animation-name: float-big;
+}
+
+.link-float small {
+  font-size: 1.3rem;
+  color: var(--accent);
+}
+
+.board.fx-flash {
+  animation: flash 520ms ease-out;
+}
+
+@keyframes float-up {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -30%) scale(0.7);
+  }
+  15% {
+    opacity: 1;
+    transform: translate(-50%, -60%) scale(1.1);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, -190%) scale(1);
+  }
+}
+
+@keyframes float-big {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -30%) scale(0.5);
+  }
+  15% {
+    opacity: 1;
+    transform: translate(-50%, -60%) scale(1.3);
+  }
+  70% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, -170%) scale(1.1);
+  }
+}
+
+@keyframes flash {
+  from {
+    box-shadow: 0 0 0 0 var(--good), inset 0 0 40px 6px rgb(107 226 143 / 0.55);
+  }
+  to {
+    box-shadow: 0 0 0 14px transparent, inset 0 0 0 0 transparent;
+  }
+}
+
+.fx-rain {
+  animation: rain calc(var(--step-ms) * 1.4) ease-in;
+}
+
+@keyframes rain {
+  from {
+    transform: translateY(calc(var(--dy) * (100% + var(--gap))));
+    opacity: 0;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .link-float.show {
+    animation-duration: 600ms;
+  }
+
+  .board.fx-flash {
+    animation: none;
+  }
+
   .tile {
     transition: none;
   }

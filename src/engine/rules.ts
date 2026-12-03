@@ -48,4 +48,20 @@ export const RULES = {
     steerStep: 0.015,
     steerMin: 0,
   },
+  /** Link: drag a path of touching tiles that adds up to ten. */
+  link: {
+    rows: 6,
+    cols: 6,
+    /** The weight of each digit, from `digitMin` up, in every draw of a tile: small digits lean heavy so long paths exist. */
+    digitWeights: [8, 6, 3, 2, 1, 1, 1, 1, 1],
+    /** A ten of n tiles scores `tileScore * (n - 1) ** 2`. */
+    tileScore: 10,
+    /** A ten of this many tiles or more gives one move back. */
+    bonusMoveAt: 5,
+    /** Moves a round gives. */
+    movesPerRound: 15,
+    /** Points that win round one, and how many more each later round asks. */
+    firstGoal: 60,
+    goalStep: 250,
+  },
 } as const;

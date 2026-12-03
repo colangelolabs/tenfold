@@ -1,6 +1,7 @@
 /** Words for what the game shows and says: stars, cells, the result of a swipe, hints and streaks. */
 import { type Board, type Dir, type Level, digitOf, DOUBLER, EMPTY, isFrozen, STONE, WALL, WILD } from './engine/board.ts';
 import type { Outcome, Refusal } from './engine/swipe.ts';
+import { RULES } from './engine/rules.ts';
 
 export const starsText = (stars: number): string => '★'.repeat(stars) + '☆'.repeat(3 - stars);
 
@@ -86,3 +87,16 @@ export const dropText = (digit: number, row: number, col: number): string => `Ne
 
 /** What a Flow run made in all: its tens and its swipes. */
 export const flowTotalsText = (totalTens: number, swipes: number): string => `${plural(totalTens, 'ten')} in ${plural(swipes, 'swipe')}.`;
+
+/** The one line of rules under a Link board. */
+export const linkRulesText = (): string =>
+  `Drag through touching tiles, diagonals too, that add up to ${RULES.target}. Longer paths score far more, and ${RULES.link.bonusMoveAt}+ tiles give a move back.`;
+
+/** The notice after a Link round is won, naming the next round's goal. */
+export const linkRoundText = (round: number, nextGoal: number): string => `Round ${round} complete. Round ${round + 1}: ${nextGoal} points.`;
+
+/** What a Link run made in all: its score and its longest ten. */
+export const linkTotalsText = (score: number, longest: number): string => `Score ${score}. Longest ten: ${plural(longest, 'tile')}.`;
+
+/** What a played Link ten did, for a screen reader. */
+export const linkTenText = (tiles: number, gained: number, moveBack: boolean): string => `Cleared ${tiles} tiles for ${gained} points${moveBack ? ', and a move back' : ''}.`;
