@@ -5,6 +5,8 @@ export const CONFIG = {
     swipeFraction: 0.3,
     /** Smallest drag distance, in CSS pixels. */
     minSwipePx: 12,
+    /** A Link drag joins a tile once the pointer is inside a circle of this fraction of the tile, so a diagonal drag does not pick up the corner neighbours. */
+    linkHitFraction: 0.7,
   },
   /** Animation time of one step of a swipe. */
   stepMs: 180,
@@ -16,6 +18,8 @@ export const CONFIG = {
   starLandMs: 280,
   /** How long the notice after a Flow round stays on screen. */
   flowNoticeMs: 3000,
+  /** How long the score a Link ten made floats over the board. */
+  linkFloatMs: 1100,
   /** Shortest time between checks for a new version when the page returns to view. */
   updateCheckMs: 5 * 60 * 1000,
   /** Vibration patterns in milliseconds, on phones that have it. */

@@ -19,6 +19,10 @@ export interface Effects {
   thaw?: readonly Pos[];
   /** A tile that just dropped onto the board. */
   drop?: readonly Pos[];
+  /** Tiles that fell, drawn at their landing cell. */
+  falls?: readonly { readonly from: Pos; readonly to: Pos }[];
+  /** Tiles that dropped in from above the board, each starting `rows` cells above its cell. */
+  rain?: readonly { readonly pos: Pos; readonly rows: number }[];
 }
 
 /** What an unfinished drag would do. */
@@ -28,7 +32,8 @@ export interface Preview {
   readonly outcome: Outcome;
 }
 
-const EFFECT_CLASSES = ['fx-pop', 'fx-into', 'fx-slide', 'fx-bump', 'fx-thaw', 'fx-drop', 'fx-shake'];
+const EFFECT_CLASSES = ['fx-pop', 'fx-into', 'fx-slide', 'fx-bump', 'fx-thaw', 'fx-drop', 'fx-rain', 'fx-shake'];
+const SVG = 'http://www.w3.org/2000/svg';
 const HUE_STEP = 47;
 
 /** The look of a cell's contents: the kind that styles it and the text on its tile. */
@@ -48,10 +53,19 @@ export class BoardView {
   private cells: HTMLElement[] = [];
   private tiles: HTMLElement[] = [];
   private badges: HTMLElement[] = [];
+  private readonly line: SVGPathElement;
+  private readonly digits: SVGGElement;
 
   constructor(board: HTMLElement, grid: HTMLElement) {
     this.board = board;
     this.grid = grid;
+    const svg = document.createElementNS(SVG, 'svg');
+    svg.setAttribute('class', 'path-line');
+    svg.setAttribute('aria-hidden', 'true');
+    this.line = document.createElementNS(SVG, 'path');
+    this.digits = document.createElementNS(SVG, 'g');
+    svg.append(this.line, this.digits);
+    board.append(svg);
   }
 
   private index(pos: Pos): number {
@@ -96,6 +110,8 @@ export class BoardView {
       this.tiles[this.index(at)].style.setProperty('--dx', String(from.col - to.col));
       this.tiles[this.index(at)].style.setProperty('--dy', String(from.row - to.row));
     };
+    for (const { from, to } of effects.falls ?? []) offset(to, from, to, 'fx-slide');
+    for (const { pos, rows } of effects.rain ?? []) offset(pos, { row: pos.row - rows, col: pos.col }, pos, 'fx-rain');
     if (effects.into) offset(effects.into.from, effects.into.from, effects.into.to, 'fx-into');
     if (effects.slide) offset(effects.slide.to, effects.slide.from, effects.slide.to, 'fx-slide');
 
@@ -152,6 +168,37 @@ export class BoardView {
         else if (outcome.reason !== 'edge' && this.cells[this.index(from)].dataset.kind !== 'frozen') show(next, 'refused');
         break;
     }
+  }
+
+  /** The middle of a cell, in pixels from the board's top left corner. */
+  private centre(pos: Pos): { x: number; y: number } {
+    const cell = this.cells[this.index(pos)];
+    return { x: cell.offsetLeft + cell.offsetWidth / 2, y: cell.offsetTop + cell.offsetHeight / 2 };
+  }
+
+  /** The middle of a group of cells, in pixels from the board's top left corner. */
+  centroid(path: readonly Pos[]): { x: number; y: number } {
+    const centres = path.map((pos) => this.centre(pos));
+    return { x: centres.reduce((sum, c) => sum + c.x, 0) / centres.length, y: centres.reduce((sum, c) => sum + c.y, 0) / centres.length };
+  }
+
+  /** Highlights a Link path and joins its tiles by a line drawn under their digits, in the success colour once it makes ten; an empty path clears both. */
+  setPath(path: readonly Pos[], ten = false): void {
+    this.cells.forEach((cell) => delete cell.dataset.path);
+    path.forEach((pos, i) => (this.cells[this.index(pos)].dataset.path = i === path.length - 1 ? 'head' : 'on'));
+    this.board.classList.toggle('is-ten', ten);
+    const points = path.map((pos) => this.centre(pos));
+    const d = points.map(({ x, y }, i) => `${i === 0 ? 'M' : 'L'}${x} ${y}`).join('');
+    this.line.setAttribute('d', points.length === 1 ? `${d}L${points[0].x} ${points[0].y}` : d);
+    this.digits.replaceChildren(
+      ...path.map((pos, i) => {
+        const text = document.createElementNS(SVG, 'text');
+        text.setAttribute('x', String(points[i].x));
+        text.setAttribute('y', String(points[i].y));
+        text.textContent = this.tiles[this.index(pos)].textContent;
+        return text;
+      }),
+    );
   }
 
   /** Points an arrow from a cell in a direction; null removes it. */
