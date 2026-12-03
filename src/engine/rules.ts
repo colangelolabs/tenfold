@@ -48,4 +48,15 @@ export const RULES = {
     steerStep: 0.015,
     steerMin: 0,
   },
+  /** Sweep: one swipe slides the whole board, and tens stack up as gold tiles. */
+  sweep: {
+    /** Rows and columns of the board. */
+    side: 5,
+    /** Digits on the board when a run starts. */
+    startTiles: 4,
+    /** The gold tile the run aims for; play goes on after it. */
+    goalTile: 160,
+    /** How often each digit, from `digitMin` up, drops: relative weights, one per digit. */
+    dropWeights: [30, 80, 70, 10, 10, 10, 7, 2, 3],
+  },
 } as const;

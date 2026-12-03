@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { EMPTY_PROGRESS, recordFlow, recordSolve } from '../src/progress.ts';
+import { EMPTY_PROGRESS, recordFlow, recordSolve, recordSweep } from '../src/progress.ts';
 import { loadProgress } from '../src/storage.ts';
 
 const v1 = '{"solved":2,"best":{},"daily":{}}';
@@ -27,6 +27,13 @@ describe('loadProgress', () => {
     expect(loadProgress()).toEqual({ ...v2Progress, flowBest: 4 });
     stubStorage({ 'tenfold:progress:v2': '{"solved":[7],"best":{"46/..":5},"daily":{},"stars":{"46/..":2},"dailyStars":{}}' });
     expect(loadProgress()).toEqual(v2Progress);
+  });
+
+  it('reads the best Sweep score and tile saved with it, and 0 from a save without them', () => {
+    stubStorage({ 'tenfold:progress:v2': JSON.stringify(recordSweep(recordSolve(EMPTY_PROGRESS, 7, '46/..', 5, 2), 1240, 80)) });
+    expect(loadProgress()).toEqual({ ...v2Progress, sweepBest: 1240, sweepBestTile: 80 });
+    stubStorage({ 'tenfold:progress:v2': '{"solved":[7],"best":{"46/..":5},"daily":{},"stars":{"46/..":2},"dailyStars":{},"flowBest":4}' });
+    expect(loadProgress()).toEqual({ ...v2Progress, flowBest: 4 });
   });
 
   it('prefers the current format when both are saved', () => {

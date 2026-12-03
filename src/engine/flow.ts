@@ -4,7 +4,7 @@
  * a seed and a list of swipes always give the same run.
  */
 import { type Board, DIR_LIST, type Dir, EMPTY, isDigit, type Pos, tileCount } from './board.ts';
-import { step } from './rng.ts';
+import { type Stream, stream } from './rng.ts';
 import { RULES } from './rules.ts';
 import { applyOutcome, type Outcome, outcomeOf } from './swipe.ts';
 
@@ -59,23 +59,6 @@ export function legalSwipes(board: Board): LegalSwipe[] {
   }
   return found;
 }
-
-/** A stream of floats over a state, read off as it goes. */
-function stream(state: number) {
-  let current = state;
-  return {
-    next(): number {
-      const drawn = step(current);
-      current = drawn.state;
-      return drawn.value;
-    },
-    get state(): number {
-      return current;
-    },
-  };
-}
-
-type Stream = ReturnType<typeof stream>;
 
 /** A digit drawn by the round's weights. */
 function weightedDigit(roll: Stream, round: number): number {

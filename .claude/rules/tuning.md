@@ -12,8 +12,13 @@ touching input or rendering.
   the digit weights and the steering of drops per round) is the `flow` block of
   `src/engine/rules.ts`. It is tuned by the rates `npm run flow:sim`
   (`scripts/flow/simulate.ts`) prints for a careless and a greedy player over
-  many seeded runs, not by feel. The stream behind both Flow and
+  many seeded runs, not by feel. The stream behind Flow, Sweep and
   the generator is `src/engine/rng.ts`.
+- **Sweep's tuning** (board side, starting tiles, the goal tile and the drop
+  weight of each digit) is the `sweep` block of `src/engine/rules.ts`. It is
+  tuned by the shares of runs that make each gold tile, and the average swipes
+  and score, that `npm run sweep:sim` (`scripts/sweep/simulate.ts`) prints for a
+  careless and a simple player over many seeded runs, not by feel.
 - **Level generation** has two modules under `scripts/levels/`: the generator
   parameters (seed, level counts, tutorial boards, hints and the sections) in
   `params.ts`, and the difficulty ordering in `difficulty.ts`. A section is a run
@@ -23,7 +28,7 @@ touching input or rendering.
   own, so the score falls at the first level of every section, which starts again
   from small boards.
 - **Presentation tuning** (swipe thresholds, animation time, search slice
-  sizes, star timing, how long the Flow round notice stays, vibration patterns,
+  sizes, star timing, how long a notice stays, vibration patterns,
   audio) lives in `src/config.ts`.
 - **Input and rendering** (`src/input.ts`, `src/render.ts`, `src/main.ts`) hold
   no rule and no tuning value of the play rules: they ask the engine.

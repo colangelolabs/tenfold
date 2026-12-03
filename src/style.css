@@ -103,6 +103,7 @@ button:focus-visible,
 .modes {
   width: 100%;
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
 }
@@ -112,16 +113,20 @@ button:focus-visible,
   padding: 0 14px;
 }
 
+/* The daily takes a row of its own, so its date and stars stay on one line on a narrow phone. */
 #daily {
-  flex: 1;
+  flex: 1 1 100%;
 }
 
-#flow {
+#flow,
+#sweep {
+  flex: 1 1 0;
   min-width: 96px;
 }
 
 #daily,
-#flow {
+#flow,
+#sweep {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -241,6 +246,19 @@ button:focus-visible,
   flex: 1.7;
 }
 
+#sweep-stats {
+  gap: 6px;
+}
+
+#sweep-stats .stat {
+  padding: 6px 8px;
+}
+
+/* Wide enough for "Make 160" and a top tile, so the board never shifts as the score grows. */
+#sweep-stats .stat:nth-child(3) {
+  flex: 1.4;
+}
+
 .board {
   --cell: min(96px, calc((var(--board) - 2 * var(--pad) - (var(--side) - 1) * var(--gap)) / var(--side)));
   width: calc(var(--cols) * var(--cell) + (var(--cols) - 1) * var(--gap) + 2 * var(--pad));
@@ -300,6 +318,84 @@ button:focus-visible,
 .cell[data-kind='empty'] .tile,
 .cell[data-kind='wall'] .tile {
   visibility: hidden;
+}
+
+/* Sweep: the tile that slides onto the one it merges with, shown only during the slide. */
+.ghost {
+  position: absolute;
+  inset: 0;
+  display: none;
+}
+
+.ghost.live {
+  display: flex;
+}
+
+/* Sweep's gold tiles, one shade for each step of the ladder: 10, 20, 40, 80, 160, 320 and above. */
+.tile[data-tier] {
+  --gold-light: #fff2b0;
+  --gold: #f6d44a;
+  color: #2b1d00;
+  background: linear-gradient(150deg, var(--gold-light), var(--gold));
+  box-shadow:
+    inset 0 0 0 3px rgb(255 255 255 / 0.75),
+    inset 0 -5px 0 rgb(0 0 0 / 0.14);
+}
+
+.tile[data-tier='1'] {
+  --gold-light: #ffe58a;
+  --gold: #f9bd2b;
+}
+
+.tile[data-tier='2'] {
+  --gold-light: #ffd26a;
+  --gold: #f59a14;
+}
+
+.tile[data-tier='3'] {
+  --gold-light: #ffb85a;
+  --gold: #ee7a0c;
+}
+
+.tile[data-tier='4'] {
+  --gold-light: #ff9a4d;
+  --gold: #e2540b;
+  color: #fff;
+  box-shadow:
+    inset 0 0 0 3px rgb(255 255 255 / 0.85),
+    0 0 12px 2px rgb(255 160 60 / 0.8);
+}
+
+.tile[data-tier='5'] {
+  --gold-light: #e8574a;
+  --gold: #a8201f;
+  color: #fff;
+  box-shadow:
+    inset 0 0 0 3px rgb(255 255 255 / 0.85),
+    0 0 12px 3px rgb(255 120 90 / 0.85);
+}
+
+.tile[data-tier='6'] {
+  --gold-light: #a24fd4;
+  --gold: #5e1c91;
+  color: #fff;
+  box-shadow:
+    inset 0 0 0 3px rgb(255 255 255 / 0.9),
+    0 0 14px 4px rgb(200 140 255 / 0.85);
+}
+
+/* Three digits and more get a smaller face, so a tile never overflows its cell. */
+.tile[data-len='3'] {
+  font-size: calc(var(--cell) * 0.36);
+}
+
+.tile[data-len='4'] {
+  font-size: calc(var(--cell) * 0.28);
+}
+
+.tile[data-len='5'],
+.tile[data-len='6'] {
+  font-size: calc(var(--cell) * 0.22);
 }
 
 .cell[data-kind='frozen'] .tile {
