@@ -643,10 +643,17 @@ button:focus-visible,
 
 .update-bar {
   position: fixed;
-  left: 50%;
+  left: 12px;
+  right: 12px;
   bottom: max(12px, env(safe-area-inset-bottom));
-  transform: translateX(-50%);
+  margin-inline: auto;
+  width: fit-content;
   z-index: 10;
   min-height: 44px;
   font-size: 1rem;
+  border-color: var(--accent);
+}
+
+body:has(.update-bar:not([hidden])) .screen {
+  padding-bottom: calc(max(12px, env(safe-area-inset-bottom)) + 68px);
 }
