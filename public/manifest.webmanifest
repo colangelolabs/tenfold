@@ -1,7 +1,7 @@
 {
   "name": "Tenfold",
   "short_name": "Tenfold",
-  "description": "A number puzzle: swipe tiles together to make ten and clear the board.",
+  "description": "A number puzzle: swipe tiles together to make ten and clear every number.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

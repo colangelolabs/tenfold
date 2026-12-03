@@ -15,7 +15,7 @@ import { levelState, nextLevel, recordDaily, recordSolve } from './progress.ts';
 import { BoardView } from './render.ts';
 import { resultText, shareResult } from './share.ts';
 import { dropLegacyScores, loadProgress, saveProgress } from './storage.ts';
-import { cellText, clockText, hintCostText, hintMoveText, outcomeText, plural, starsText, streakText } from './text.ts';
+import { cellText, clockText, hintCostText, hintMoveText, lineUnder, outcomeText, plural, starsText, streakText } from './text.ts';
 
 type Mode = { readonly kind: 'level'; readonly number: number } | { readonly kind: 'daily'; readonly date: string };
 
@@ -248,8 +248,9 @@ function startSession(mode: Mode): void {
   showScreen('game');
   els.title.textContent = titleOf(mode);
   els.showHint.hidden = !!level.tutorial;
-  els.hint.textContent = level.hint ?? '';
-  els.hint.hidden = !level.hint;
+  const line = lineUnder(level, state.board);
+  els.hint.textContent = line;
+  els.hint.hidden = line === '';
   view.setSize(state.board.rows, state.board.cols);
   input.setSize(state.board.rows, state.board.cols);
   input.resetCursor();
@@ -259,11 +260,11 @@ function startSession(mode: Mode): void {
 
 /** Shows or hides the stuck banner, announcing it when it appears. */
 function setStuck(stuck: boolean): void {
-  if (stuck && els.stuck.hidden) announce('Stuck: the board can no longer be cleared. Undo or retry.');
+  if (stuck && els.stuck.hidden) announce('Stuck: the numbers left can no longer be cleared. Undo or retry.');
   els.stuck.hidden = !stuck;
 }
 
-/** Looks for a way to clear the board a slice at a time; true when there is none. */
+/** Looks for a way to win a slice at a time; true when there is none. */
 async function stuckCheck(current: Session, token: number): Promise<boolean> {
   const run = startStuckSearch(current.state.board, current.dead);
   for (;;) {
@@ -405,7 +406,7 @@ async function showHint(): Promise<void> {
         announce(hintMoveText(move.row, move.col, move.dir));
       } else {
         const message =
-          result.status === 'unsolvable' ? 'This board can no longer be cleared. Undo to go back.' : 'No hint is available for this board.';
+          result.status === 'unsolvable' ? 'The numbers left can no longer be cleared. Undo to go back.' : 'No hint is available for this board.';
         renderNote(current, message);
         announce(message);
       }

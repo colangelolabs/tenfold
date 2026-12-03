@@ -139,6 +139,31 @@ function sampleStuckChecks(start: Board, rng: Rng): number | null {
   return ruined / first.length;
 }
 
+/** The board with every cell of one kind emptied. */
+const without = (board: Board, kind: number): Board => ({ ...board, cells: board.cells.map((cell) => (cell === kind ? EMPTY : cell)) });
+
+/**
+ * Why a piece the board holds does nothing, or null when each matters. A win
+ * leaves stones, wild tiles and doubling tiles standing, so a piece is kept only
+ * when the board plays differently without it: all its stones taken off change
+ * the par or leave it unwinnable (they block or stop something the shortest solution meets), and the
+ * board cannot be won with all its wild tiles, or all its doubling tiles, taken off.
+ */
+function uselessPiece(board: Board, par: number): string | null {
+  if (board.cells.includes(STONE)) {
+    const bare = solve(without(board, STONE), PARAMS.search.maxEffort);
+    if (bare.status === 'unknown') return 'not decided without stones';
+    if (bare.status === 'solved' && bare.moves.length === par) return 'stones change nothing';
+  }
+  for (const [kind, name] of [[WILD, 'wild'], [DOUBLER, 'doubling']] as const) {
+    if (!board.cells.includes(kind)) continue;
+    const dead = isDead(without(board, kind));
+    if (dead === null) return `stuck check undecided without the ${name} tile`;
+    if (!dead) return `${name} tile not needed`;
+  }
+  return null;
+}
+
 /** Solves a board and applies the filters that keep trivial or unchecked boards out. */
 export function assess(board: Board, band: Band, rng: Rng): Assessment {
   const solution = solve(board, PARAMS.search.maxEffort);
@@ -146,6 +171,8 @@ export function assess(board: Board, band: Band, rng: Rng): Assessment {
   const par = solution.moves.length;
   if (par < band.par[0]) return { ok: false, reason: 'par too low' };
   if (par > band.par[1]) return { ok: false, reason: 'par too high' };
+  const useless = uselessPiece(board, par);
+  if (useless) return { ok: false, reason: useless };
   const trapShare = sampleStuckChecks(board, rng);
   if (trapShare === null) return { ok: false, reason: 'stuck check undecided or costly' };
   if (trapShare < PARAMS.search.minTrapShare && par === lowerBound(board)) return { ok: false, reason: 'no trap and no detour' };
