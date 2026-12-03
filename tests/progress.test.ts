@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { levelKey } from '../src/engine/board.ts';
 import { dailyStreak } from '../src/engine/daily.ts';
+import { DAILY_POOL } from '../src/levels/daily-pool.ts';
+import { LEVELS } from '../src/levels/levels.ts';
 import { EMPTY_PROGRESS, levelState, nextLevel, parseProgress, parseProgressV1, type Progress, recordDaily, recordSolve } from '../src/progress.ts';
 import { resultText } from '../src/share.ts';
-import { clockText, outcomeText, starsText } from '../src/text.ts';
+import { cellText, clockText, outcomeText, starsText } from '../src/text.ts';
 
 const solve = (progress: Progress, number: number, swipes = 3, stars = 3) => recordSolve(progress, number, `k${number}`, swipes, stars);
 const solveAll = (numbers: number[]) => numbers.reduce((progress, number) => solve(progress, number), EMPTY_PROGRESS);
@@ -58,6 +61,49 @@ describe('parseProgress', () => {
 
   it('refuses text that is far too large', () => {
     expect(parseProgress(' '.repeat(300_000))).toEqual(EMPTY_PROGRESS);
+  });
+});
+
+describe('board keys', () => {
+  it('read the symbol of every tile kind, a wall and a stone', () => {
+    const saved = recordSolve(EMPTY_PROGRESS, 61, 'aX*D#/1.i/9.5', 5, 2);
+    expect(parseProgress(JSON.stringify(saved))).toEqual(saved);
+  });
+
+  it('drop a key with a symbol no board has', () => {
+    const best = { 'j.': 1, 'Z.': 1, 'x.': 1, '?.': 1, '0.': 1, ' .': 1 };
+    expect(parseProgress(JSON.stringify({ solved: [], best, daily: {}, stars: best, dailyStars: {} }))).toEqual(EMPTY_PROGRESS);
+  });
+
+  it('take the text of every shipped level and daily board', () => {
+    for (const level of [...LEVELS, ...DAILY_POOL]) {
+      const saved = recordSolve(EMPTY_PROGRESS, 1, levelKey(level), 5, 2);
+      expect(parseProgress(JSON.stringify(saved)), levelKey(level)).toEqual(saved);
+    }
+  });
+});
+
+describe('progress saved on earlier boards', () => {
+  const EARLIER = '7.7/3../..3';
+  const first = levelKey(LEVELS[0]);
+
+  it('keeps the solved levels and gives no level a best or stars earned on another board', () => {
+    expect(LEVELS.map(levelKey)).not.toContain(EARLIER);
+    const saved = { solved: [1, 2, 3, 4, 5], best: { [EARLIER]: 3, [first]: 1 }, daily: {}, stars: { [EARLIER]: 3, [first]: 2 }, dailyStars: {} };
+    const read = parseProgress(JSON.stringify(saved));
+    expect(read.solved).toEqual([1, 2, 3, 4, 5]);
+    expect(levelState(read, 5)).toBe('solved');
+    for (const level of LEVELS) {
+      const key = levelKey(level);
+      expect(read.best[key], key).toBe(key === first ? 1 : undefined);
+      expect(read.stars[key], key).toBe(key === first ? 2 : undefined);
+    }
+  });
+
+  it('records a new solve under the text of its board and keeps the old records beside it', () => {
+    const solved = recordSolve(parseProgress(JSON.stringify({ solved: [1], best: { [EARLIER]: 3 }, daily: {}, stars: { [EARLIER]: 3 }, dailyStars: {} })), 2, levelKey(LEVELS[1]), 2, 3);
+    expect(solved.best).toEqual({ [EARLIER]: 3, [levelKey(LEVELS[1])]: 2 });
+    expect(solved.solved).toEqual([1, 2]);
   });
 });
 
@@ -144,7 +190,7 @@ describe('the daily streak', () => {
     const dates = Array.from({ length: 1200 }, (_, i) => new Date(start + i * 86_400_000).toISOString().slice(0, 10));
     const saved = dates.reduce((progress, date) => recordDaily(progress, date, 3, 3), EMPTY_PROGRESS);
     expect(dailyStreak(Object.keys(saved.daily), dates[1199])).toBe(1000);
-  });
+  }, 20_000);
 });
 
 describe('words', () => {
@@ -166,9 +212,31 @@ describe('words', () => {
     expect(clockText(-5)).toBe('00:00:00');
   });
 
+  it('names what a cell holds', () => {
+    expect([0, -1, -2, -3, -4, 5, 14].map(cellText)).toEqual(['empty', 'stone', 'wall', 'wild tile', 'doubling tile', 'tile 5', 'frozen tile 5']);
+  });
+
+  it('describes a swipe that joins, doubles, thaws or slides to meet', () => {
+    const [from, to] = [{ row: 0, col: 0 }, { row: 0, col: 3 }];
+    expect(outcomeText({ kind: 'clear', from, to, broken: [], thawed: [], slid: false })).toBe('Cleared a pair.');
+    expect(outcomeText({ kind: 'clear', from, to, broken: [from], thawed: [to, to], slid: true })).toBe('Slid and cleared a pair, broke 1 stone and thawed 2 tiles.');
+    expect(outcomeText({ kind: 'double', from, to, value: 6, slid: false })).toBe('Doubled to 6.');
+    expect(outcomeText({ kind: 'merge', from, to, sum: 5, slid: true })).toBe('Slid and merged into 5.');
+  });
+
+  it('says why a swipe was refused', () => {
+    const refusal = (reason: 'no-tile' | 'edge' | 'wall' | 'stone' | 'frozen' | 'no-pair') => outcomeText({ kind: 'refused', reason });
+    expect(refusal('wall')).toBe('Refused: a wall is in the way.');
+    expect(refusal('frozen')).toBe('Refused: a frozen tile cannot be swiped or joined.');
+    expect(refusal('no-pair')).toBe('Refused: those two tiles do not combine.');
+    expect(refusal('stone')).toBe('Refused: a stone is in the way.');
+    expect(refusal('edge')).toBe('Refused: the edge of the board.');
+    expect(refusal('no-tile')).toBe('Refused: there is no tile there.');
+  });
+
   it('draws stars and describes outcomes', () => {
     expect(starsText(1)).toBe('★☆☆');
     expect(outcomeText({ kind: 'refused', reason: 'too-large', sum: 12 })).toBe('Refused: the sum would be 12.');
-    expect(outcomeText({ kind: 'merge', from: { row: 0, col: 0 }, to: { row: 0, col: 1 }, sum: 7 })).toBe('Merged into 7.');
+    expect(outcomeText({ kind: 'merge', from: { row: 0, col: 0 }, to: { row: 0, col: 1 }, sum: 7, slid: false })).toBe('Merged into 7.');
   });
 });

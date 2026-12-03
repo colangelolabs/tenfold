@@ -1,8 +1,8 @@
 /** Candidate boards: how they are drawn, compared and checked against the engine. */
-import { type Board, boardKey, EMPTY, isCleared, STONE } from '../../src/engine/board.ts';
+import { type Board, boardKey, DOUBLER, EMPTY, freeze, isCleared, isConnected, STONE, WALL, WILD } from '../../src/engine/board.ts';
 import { lowerBound, startStuckSearch, solve, stepsFrom } from '../../src/engine/solver.ts';
 import { RULES } from '../../src/engine/rules.ts';
-import { type Band, PARAMS } from './params.ts';
+import { type Band, PARAMS, type Range } from './params.ts';
 import type { Rng } from './rng.ts';
 
 /** Tile digits in groups that each sum to the target, so the whole sums to a multiple of it. */
@@ -17,16 +17,57 @@ function drawDigits(tiles: number, rng: Rng): number[] {
   return digits;
 }
 
-/** A random board of the band: its tiles and stones on distinct random cells. */
+/** The chance that a wall is drawn next to one already there. */
+const CLUSTER = 0.75;
+
+/** The cells (by index) of `count` walls on a board, the rest staying connected; each wall tends to sit near the last, so the board reads as a shape. */
+function drawWalls(rows: number, cols: number, count: number, rng: Rng): Set<number> {
+  const walls = new Set<number>();
+  const board = (extra: number): Board => ({ rows, cols, cells: Array.from({ length: rows * cols }, (_, i) => (walls.has(i) || i === extra ? WALL : EMPTY)) });
+  const touches = (i: number) => [...walls].some((wall) => Math.abs(Math.floor(wall / cols) - Math.floor(i / cols)) <= 1 && Math.abs((wall % cols) - (i % cols)) <= 1);
+  while (walls.size < count) {
+    const options = Array.from({ length: rows * cols }, (_, i) => i).filter((i) => !walls.has(i) && isConnected(board(i)));
+    if (options.length === 0) break;
+    const near = options.filter(touches);
+    walls.add(rng.pick(near.length > 0 && rng.next() < CLUSTER ? near : options));
+  }
+  return walls;
+}
+
+const roll = (range: Range | undefined, rng: Rng): number => rng.int(...(range ?? [0, 0]));
+
+/**
+ * A random board of the band. Its digits make tens, except one free digit for
+ * each wild tile and, for each doubling tile, a digit shown at half its value
+ * (and so even in the tens it belongs to). Tiles, stones and walls sit on
+ * distinct cells, the cells left open forming one region.
+ */
 export function drawBoard(band: Band, rng: Rng): Board {
-  const [rows, cols] = rng.pick(band.sizes);
-  const digits = drawDigits(rng.int(...band.tiles), rng);
-  const stones = Math.min(rng.int(...band.stones), rows * cols - digits.length);
-  const spots = rng.shuffle(Array.from({ length: rows * cols }, (_, i) => i));
-  const cells = new Array<number>(rows * cols).fill(EMPTY);
-  digits.forEach((digit, i) => (cells[spots[i]] = digit));
-  for (let i = 0; i < stones; i++) cells[spots[digits.length + i]] = STONE;
-  return { rows, cols, cells };
+  for (let attempt = 0; attempt < 1000; attempt++) {
+    const [rows, cols] = rng.pick(band.sizes);
+    const walls = drawWalls(rows, cols, roll(band.walls, rng), rng);
+    const open = rng.shuffle(Array.from({ length: rows * cols }, (_, i) => i).filter((i) => !walls.has(i)));
+    const tiles = rng.int(...band.tiles);
+    const [wilds, doublers, stones] = [roll(band.wild, rng), roll(band.doubling, rng), roll(band.stones, rng)];
+    const grouped = tiles - 2 * wilds - doublers;
+    if ((grouped !== 0 && grouped < 2) || tiles + stones > open.length) continue;
+    const digits = grouped > 0 ? drawDigits(grouped, rng) : [];
+    const halvable = rng.shuffle(digits.map((digit, i) => (digit % 2 === 0 ? i : -1)).filter((i) => i >= 0));
+    if (halvable.length < doublers) continue;
+    for (const i of halvable.slice(0, doublers)) digits[i] /= 2;
+    for (let i = 0; i < wilds; i++) digits.push(rng.int(RULES.digitMin, RULES.digitMax));
+    const iced = new Set(rng.shuffle(digits.map((_, i) => i)).slice(0, roll(band.frozen, rng)));
+    const pieces = [
+      ...digits.map((digit, i) => (iced.has(i) ? freeze(digit) : digit)),
+      ...Array<number>(wilds).fill(WILD),
+      ...Array<number>(doublers).fill(DOUBLER),
+      ...Array<number>(stones).fill(STONE),
+    ];
+    const cells: number[] = Array.from({ length: rows * cols }, (_, i) => (walls.has(i) ? WALL : EMPTY));
+    pieces.forEach((piece, i) => (cells[open[i]] = piece));
+    return { rows, cols, cells };
+  }
+  throw new Error(`No board fits the band: ${JSON.stringify(band)}`);
 }
 
 type Turn = (row: number, col: number, rows: number, cols: number) => [row: number, col: number];
@@ -106,9 +147,10 @@ export function assess(board: Board, band: Band, rng: Rng): Assessment {
   const solution = solve(board, PARAMS.search.maxEffort);
   if (solution.status !== 'solved') return { ok: false, reason: `not solved (${solution.status})` };
   const par = solution.moves.length;
-  if (par < band.minPar) return { ok: false, reason: 'par too low' };
+  if (par < band.par[0]) return { ok: false, reason: 'par too low' };
+  if (par > band.par[1]) return { ok: false, reason: 'par too high' };
   const trapShare = sampleStuckChecks(board, rng);
   if (trapShare === null) return { ok: false, reason: 'stuck check undecided or costly' };
-  if (trapShare < PARAMS.search.minTrapShare && par === lowerBound(board)) return { ok: false, reason: 'no trap and no slide' };
+  if (trapShare < PARAMS.search.minTrapShare && par === lowerBound(board)) return { ok: false, reason: 'no trap and no detour' };
   return { ok: true, par, effort: solution.effort };
 }

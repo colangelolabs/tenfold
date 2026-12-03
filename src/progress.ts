@@ -23,7 +23,7 @@ const MAX_ENTRIES = 1000;
 const MAX_COUNT = 100_000;
 const MAX_STARS = 3;
 const MAX_LEVEL = 1000;
-const BOARD_KEY = /^[.#1-9/]{1,40}$/;
+const BOARD_KEY = /^[.#X*Da-i1-9/]{1,40}$/;
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
 const isInRange = (value: unknown, max: number): value is number => Number.isInteger(value) && (value as number) >= 1 && (value as number) <= max;

@@ -1,6 +1,7 @@
 :root {
   --bg: #14213d;
   --panel: #1d2e52;
+  --slot: #2b3a5c;
   --text: #f4f6fb;
   --muted: #c3cde3;
   --accent: #fca311;
@@ -211,8 +212,6 @@ button:focus-visible,
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
-  background: var(--panel);
-  border-radius: 16px;
   padding: var(--pad);
   cursor: grab;
 }
@@ -227,8 +226,15 @@ button:focus-visible,
 .cell {
   position: relative;
   border-radius: 12px;
-  background: rgb(255 255 255 / 0.06);
+  background: var(--slot);
+  /* Each cell carries its share of the board's panel, so a wall is a gap and the board reads as its shape. */
+  box-shadow: 0 0 0 var(--gap) var(--panel);
   display: flex;
+}
+
+.cell[data-kind='wall'] {
+  background: none;
+  box-shadow: none;
 }
 
 .tile,
@@ -244,13 +250,46 @@ button:focus-visible,
 }
 
 .tile {
+  /* Above every cell's opaque slot, so a tile that slides across later cells stays in view. */
+  position: relative;
+  z-index: 1;
   background: hsl(var(--hue, 200) 75% 72%);
   color: #0b1226;
   transition: opacity 120ms, transform 120ms;
 }
 
-.cell[data-kind='empty'] .tile {
+.cell[data-kind='empty'] .tile,
+.cell[data-kind='wall'] .tile {
   visibility: hidden;
+}
+
+.cell[data-kind='frozen'] .tile {
+  background:
+    linear-gradient(135deg, rgb(255 255 255 / 0.62), rgb(170 220 255 / 0.4)),
+    hsl(var(--hue, 200) 60% 78%);
+  box-shadow:
+    inset 0 0 0 3px #eaf7ff,
+    inset 0 0 14px 5px rgb(120 190 245 / 0.8);
+}
+
+.cell[data-kind='frozen'] .tile::after {
+  content: '❄';
+  position: absolute;
+  top: 3px;
+  right: 6px;
+  font-size: calc(var(--cell) * 0.22);
+  line-height: 1;
+}
+
+.cell[data-kind='wild'] .tile {
+  background: conic-gradient(from 45deg, hsl(0 85% 72%), hsl(60 85% 72%), hsl(130 70% 70%), hsl(200 85% 72%), hsl(280 80% 74%), hsl(0 85% 72%));
+  box-shadow: inset 0 0 0 3px #fff;
+}
+
+.cell[data-kind='doubler'] .tile {
+  background: #0b1226;
+  color: var(--accent);
+  box-shadow: inset 0 0 0 3px var(--accent);
 }
 
 .cell[data-kind='stone'] .tile {
@@ -273,6 +312,7 @@ button:focus-visible,
 
 .badge {
   position: absolute;
+  z-index: 1;
   inset: 0;
   display: none;
   pointer-events: none;
@@ -306,9 +346,15 @@ button:focus-visible,
 }
 
 .cell[data-preview='clear'] .tile,
-.cell[data-preview='break'] .tile {
+.cell[data-preview='break'] .tile,
+.cell[data-preview='thaw'] .tile {
   box-shadow: 0 0 0 3px var(--accent);
   animation: pulse 0.7s ease-in-out infinite alternate;
+}
+
+.cell[data-preview='thaw'] .tile {
+  outline: 3px dashed var(--text);
+  outline-offset: -9px;
 }
 
 .cell[data-preview='refused'] .tile {
@@ -390,6 +436,10 @@ button:focus-visible,
   animation: into calc(var(--step-ms) * 0.5) ease-in forwards;
 }
 
+.fx-thaw {
+  animation: thaw calc(var(--step-ms) * 1.4) ease-out;
+}
+
 .fx-shake {
   animation: shake 240ms linear;
 }
@@ -397,6 +447,13 @@ button:focus-visible,
 @keyframes bump {
   40% {
     transform: scale(1.16);
+  }
+}
+
+@keyframes thaw {
+  from {
+    transform: scale(1.18);
+    filter: brightness(1.7) saturate(0.3);
   }
 }
 
@@ -555,7 +612,9 @@ button:focus-visible,
 
   .cell[data-guide]::before,
   .cell[data-preview='clear'] .tile,
-  .cell[data-preview='break'] .tile {
+  .cell[data-preview='break'] .tile,
+  .cell[data-preview='thaw'] .tile,
+  .fx-thaw {
     animation: none;
   }
 

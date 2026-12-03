@@ -2,19 +2,21 @@
  * The board as a DOM grid, rebuilt for each level's size. Cells are updated in
  * place; motion comes from CSS animations that the effect classes trigger.
  */
-import { type Board, type Dir, DIRS, EMPTY, type Pos, STONE } from './engine/board.ts';
+import { type Board, type Dir, digitOf, DIRS, DOUBLER, EMPTY, isFrozen, type Pos, STONE, WALL, WILD } from './engine/board.ts';
 import type { Outcome } from './engine/swipe.ts';
 
 /** Cells to animate while drawing a board snapshot. */
 export interface Effects {
   /** A cleared pair and the stones it breaks. */
   pop?: readonly Pos[];
-  /** A tile that moves onto its neighbour before a merge. */
+  /** A tile that moves onto the tile it joins, next to it or after a slide. */
   into?: { readonly from: Pos; readonly to: Pos };
   /** A tile that slid, drawn at its landing cell. */
   slide?: { readonly from: Pos; readonly to: Pos };
-  /** Cells that bump: the tile a merge landed on. */
+  /** Cells that bump: the tile a merge or a doubling landed on. */
   bump?: readonly Pos[];
+  /** Tiles that just thawed. */
+  thaw?: readonly Pos[];
 }
 
 /** What an unfinished drag would do. */
@@ -24,8 +26,18 @@ export interface Preview {
   readonly outcome: Outcome;
 }
 
-const EFFECT_CLASSES = ['fx-pop', 'fx-into', 'fx-slide', 'fx-bump', 'fx-shake'];
+const EFFECT_CLASSES = ['fx-pop', 'fx-into', 'fx-slide', 'fx-bump', 'fx-thaw', 'fx-shake'];
 const HUE_STEP = 47;
+
+/** The look of a cell's contents: the kind that styles it and the text on its tile. */
+function look(cell: number): { kind: string; text: string } {
+  if (cell === EMPTY) return { kind: 'empty', text: '' };
+  if (cell === STONE) return { kind: 'stone', text: '' };
+  if (cell === WALL) return { kind: 'wall', text: '' };
+  if (cell === WILD) return { kind: 'wild', text: '★' };
+  if (cell === DOUBLER) return { kind: 'doubler', text: '×2' };
+  return { kind: isFrozen(cell) ? 'frozen' : 'tile', text: String(digitOf(cell)) };
+}
 
 export class BoardView {
   private readonly board: HTMLElement;
@@ -75,6 +87,7 @@ export class BoardView {
     const marks: string[][] = this.tiles.map(() => []);
     for (const pos of effects.pop ?? []) marks[this.index(pos)].push('fx-pop');
     for (const pos of effects.bump ?? []) marks[this.index(pos)].push('fx-bump');
+    for (const pos of effects.thaw ?? []) marks[this.index(pos)].push('fx-thaw');
     const offset = (at: Pos, from: Pos, to: Pos, name: string) => {
       marks[this.index(at)].push(name);
       this.tiles[this.index(at)].style.setProperty('--dx', String(from.col - to.col));
@@ -89,10 +102,10 @@ export class BoardView {
 
     board.cells.forEach((value, i) => {
       const tile = this.tiles[i];
-      const text = value > EMPTY ? String(value) : '';
+      const { kind, text } = look(value);
       if (tile.textContent !== text) tile.textContent = text;
-      this.cells[i].dataset.kind = value === STONE ? 'stone' : value === EMPTY ? 'empty' : 'tile';
-      tile.style.setProperty('--hue', String((value * HUE_STEP) % 360));
+      this.cells[i].dataset.kind = kind;
+      tile.style.setProperty('--hue', String((digitOf(value) * HUE_STEP) % 360));
       tile.classList.add(...marks[i]);
     });
   }
@@ -112,13 +125,18 @@ export class BoardView {
     const next = { row: from.row + DIRS[dir].dr, col: from.col + DIRS[dir].dc };
     switch (outcome.kind) {
       case 'clear':
-        show(from, 'clear');
+        show(from, outcome.slid ? 'from' : 'clear');
         show(outcome.to, 'clear');
         for (const stone of outcome.broken) show(stone, 'break');
+        for (const ice of outcome.thawed) show(ice, 'thaw');
         break;
       case 'merge':
         show(from, 'from');
         show(outcome.to, 'merge', String(outcome.sum));
+        break;
+      case 'double':
+        show(from, 'from');
+        show(outcome.to, 'merge', String(outcome.value));
         break;
       case 'slide':
         show(from, 'from');
@@ -128,7 +146,7 @@ export class BoardView {
         if (outcome.reason === 'no-tile') break;
         show(from, 'refused');
         if (outcome.reason === 'too-large') show(next, 'refused', String(outcome.sum));
-        else if (outcome.reason === 'stone') show(next, 'refused');
+        else if (outcome.reason !== 'edge' && this.cells[this.index(from)].dataset.kind !== 'frozen') show(next, 'refused');
         break;
     }
   }

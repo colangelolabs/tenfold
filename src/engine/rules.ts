@@ -10,6 +10,11 @@ export const RULES = {
   /** Tiles are single digits in the level text form, so the range stops at 9. */
   digitMin: 1,
   digitMax: 9,
+  /**
+   * A slide that ends against a tile acts as a swipe onto it when that swipe is
+   * legal. Off, a slide only stops beside what it meets.
+   */
+  slideMerges: true,
   /** Stars: 3 at par or under, 2 within this many swipes over par, 1 for any solve. */
   twoStarSlack: 2,
   /** Most stars a solve earns once a hint was shown on the way. */
