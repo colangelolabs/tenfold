@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cellAt, DIR_LIST, EMPTY, isDigit, tileCount } from '../src/engine/board.ts';
-import { applyFlowSwipe, type FlowState, flowGoal, legalSwipes, startFlow } from '../src/engine/flow.ts';
+import { applyFlowSwipe, type FlowState, flowGoal, legalSwipes, roundToRecord, startFlow } from '../src/engine/flow.ts';
 import { RULES } from '../src/engine/rules.ts';
 import { applyOutcome } from '../src/engine/swipe.ts';
 import { board, rowsOf } from './helpers.ts';
@@ -125,9 +125,13 @@ describe('a swipe in Flow', () => {
   });
 
   it('drops after exactly the swipes that make no ten', () => {
-    for (const { step } of playOut(3, 150)) {
-      expect(step.drop === null).toBe(step.outcome.kind === 'clear' && tileCount(step.state.board) > 0);
-    }
+    const dropless = (before: FlowState, step: ReturnType<typeof applyFlowSwipe>) =>
+      step.outcome.kind === 'clear' && tileCount(applyOutcome(before.board, step.outcome)) > 0;
+    for (const { before, step } of playOut(3, 150)) expect(step.drop === null).toBe(dropless(before, step));
+    const bare = flowOn(['55.', '...']);
+    const step = applyFlowSwipe(bare, 0, 0, 'right');
+    expect(dropless(bare, step)).toBe(false);
+    expect(step.drop).not.toBeNull();
   });
 
   it('gives the same run for the same seed and swipes, and another for another seed', () => {
@@ -206,5 +210,16 @@ describe('losing', () => {
   it('refuses swipes on a lost run even where a swipe would otherwise be legal', () => {
     const lost = flowOn(['12'], { over: true });
     expect(applyFlowSwipe(lost, 0, 0, 'right').state).toBe(lost);
+  });
+});
+
+describe('the round to record', () => {
+  it('is the new round of a round won, the round a run was lost in, and none for an ordinary swipe', () => {
+    const won = applyFlowSwipe(flowOn(['46.', '...'], { tens: flowGoal(1) - 1 }), 0, 0, 'right');
+    expect(roundToRecord(won)).toBe(2);
+    const lostStep = Array.from({ length: 200 }, (_, i) => applyFlowSwipe(flowOn(['98', '9.'], { round: 3, rng: i + 1 }), 0, 1, 'down')).find((s) => s.state.over)!;
+    expect(roundToRecord(lostStep)).toBe(3);
+    expect(roundToRecord(applyFlowSwipe(flowOn(['12.', '...']), 0, 0, 'right'))).toBeNull();
+    expect(roundToRecord(applyFlowSwipe(flowOn(['46.', '...']), 0, 0, 'right'))).toBeNull();
   });
 });

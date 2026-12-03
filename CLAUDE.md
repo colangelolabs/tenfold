@@ -9,6 +9,7 @@ npm run typecheck     # tsc --noEmit
 npm test              # engine, level, Flow and progress tests (vitest)
 npm run build         # production build into dist/
 npm run levels        # regenerate src/levels/ (commit the result)
+npm run flow:sim      # Flow win rates per round for a careless and a greedy player
 ```
 
 CI runs `npm ci`, typecheck, tests and the build; run them locally before a push.

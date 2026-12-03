@@ -3,7 +3,7 @@ import { isMuted, playClear, playMove, playWin, toggleMuted, unlockAudio } from 
 import { CONFIG } from './config.ts';
 import { type Board, cellAt, type Dir, EMPTY, type Level, levelKey, type Pos, stoneCount, tileCount, wallCount } from './engine/board.ts';
 import { dailyIndex, dailyStreak, msUntilNextDaily, utcDate } from './engine/daily.ts';
-import { applyFlowSwipe, type FlowState, flowGoal, startFlow } from './engine/flow.ts';
+import { applyFlowSwipe, type FlowState, flowGoal, roundToRecord, startFlow } from './engine/flow.ts';
 import { applySwipe, type GameState, isWon, markHinted, restart, starsFor, starsOf, startLevel, swipeCount, undo } from './engine/game.ts';
 import { RULES } from './engine/rules.ts';
 import { solve, startSolve, startStuckSearch } from './engine/solver.ts';
@@ -407,6 +407,8 @@ async function handleFlowSwipe(row: number, col: number, dir: Dir): Promise<void
   const chain = clearChain;
   clearChain = outcome.kind === 'clear' ? chain + 1 : 0;
   flow = state;
+  const reached = roundToRecord(step);
+  if (reached !== null) saveFlowRound(reached);
   const token = ++epoch;
   busy = true;
   view.setPreview(null);
@@ -420,7 +422,6 @@ async function handleFlowSwipe(row: number, col: number, dir: Dir): Promise<void
   ]
     .filter(Boolean)
     .join(' ');
-  if (step.roundWon || state.over) saveFlowRound(state.round);
   redrawFlow(state, message, drop?.pos);
   busy = state.over;
   if (step.roundWon) showNotice(roundNoticeText(state.round - 1, flowGoal(state.round)));

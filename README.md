@@ -12,6 +12,7 @@ npm run typecheck  # tsc --noEmit
 npm run build      # production build into dist/
 npm run preview    # serve the production build
 npm run levels     # regenerate the shipped levels (see Tuning)
+npm run flow:sim   # Flow win rates per round for two simulated players (see Tuning)
 ```
 
 Node 22 or newer is required.
@@ -62,12 +63,12 @@ Four kinds of value, each in a module of its own; input and rendering hold none 
 
 - **The play rules** (target, board side, digit range, the `slideMerges` switch, star thresholds, the star cap of a hint, how many unsolved levels are open, the search budget): `src/engine/rules.ts`. The generator and the solver read the switch, so after changing it run `npm run levels` to regenerate levels that match.
 - **The levels**: `scripts/levels/params.ts` holds the generator parameters (seed, how many levels, the tutorial boards and hints, and the sections: where each starts, which piece it introduces with its hint, and its bands of board sizes, tile mix and par range) and `scripts/levels/difficulty.ts` the difficulty ordering, which sorts each section on its own. `npm run levels` runs the generator, which solves every level with the engine's solver, keeps a board with stones only if taking them off changes its par and a board with wild or doubling tiles only if it cannot be won with all its wild tiles, or all its doubling tiles, taken off, and rewrites `src/levels/levels.ts` and `src/levels/daily-pool.ts`. Those two files are generated, committed and never edited by hand; the same seed reproduces them byte for byte.
-- **Flow** (board side, starting tiles, the first goal and its step, and how drops are drawn per round: digit weights and how often a drop is steered to a partner of a tile on the board): the `flow` block of `src/engine/rules.ts`. The random stream is `src/engine/rng.ts`, shared with the level generator.
+- **Flow** (board side, starting tiles, the first goal and its step, and how drops are drawn per round: digit weights and how often a drop is steered to a partner of a tile on the board): the `flow` block of `src/engine/rules.ts`. `npm run flow:sim [runs]` (`scripts/flow/simulate.ts`) plays seeded runs with a careless and a greedy player and prints the share of runs that win each round, so a change is judged by the rates. The random stream is `src/engine/rng.ts`, shared with the level generator.
 - **Presentation** (swipe thresholds, animation time, search slice sizes, star timing, how long the Flow round notice stays, vibration patterns, audio including the clear's rising notes): `src/config.ts`.
 
 ## Layout
 
-`src/engine/` is the pure game logic (no DOM, no clock, no `Math.random`): a board and a swipe always yield the same result, and a Flow run (`flow.ts`) the same run for the same seed and swipes. `src/levels/` holds the generated levels. `src/` also holds the renderer, input, audio, vibration, storage, progress and sharing, `scripts/levels/` the offline level generator, which is never shipped, and `tests/` the tests.
+`src/engine/` is the pure game logic (no DOM, no clock, no `Math.random`): a board and a swipe always yield the same result, and a Flow run (`flow.ts`) the same run for the same seed and swipes. `src/levels/` holds the generated levels. `src/` also holds the renderer, input, audio, vibration, storage, progress and sharing, `scripts/levels/` the offline level generator and `scripts/flow/` the Flow simulation, neither shipped, and `tests/` the tests.
 
 ## Deploy
 

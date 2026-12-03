@@ -2,3 +2,6 @@
 declare module 'node:fs' {
   export function writeFileSync(path: URL, data: string): void;
 }
+
+/** The one process field the Flow simulation reads. */
+declare const process: { readonly argv: readonly string[] };

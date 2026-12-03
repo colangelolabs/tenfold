@@ -10,8 +10,9 @@ touching input or rendering.
   `npm run levels`.
 - **Flow's tuning** (board side, starting tiles, the first goal and its step,
   the digit weights and the steering of drops per round) is the `flow` block of
-  `src/engine/rules.ts`. It is tuned by simulating a careless player and a
-  greedy one over many seeded runs, not by feel. The stream behind both Flow and
+  `src/engine/rules.ts`. It is tuned by the rates `npm run flow:sim`
+  (`scripts/flow/simulate.ts`) prints for a careless and a greedy player over
+  many seeded runs, not by feel. The stream behind both Flow and
   the generator is `src/engine/rng.ts`.
 - **Level generation** has two modules under `scripts/levels/`: the generator
   parameters (seed, level counts, tutorial boards, hints and the sections) in

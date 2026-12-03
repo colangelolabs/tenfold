@@ -43,6 +43,9 @@ export interface LegalSwipe {
 /** Tens that win a round. */
 export const flowGoal = (round: number): number => FLOW.firstGoal + (round - 1) * FLOW.goalStep;
 
+/** The round to record as reached after a step: the new round of a round won, the round a lost run ended in, else null. */
+export const roundToRecord = (step: FlowStep): number | null => (step.roundWon || step.state.over ? step.state.round : null);
+
 /** Every swipe that changes the board. */
 export function legalSwipes(board: Board): LegalSwipe[] {
   const found: LegalSwipe[] = [];
@@ -86,7 +89,7 @@ function weightedDigit(roll: Stream, round: number): number {
   return RULES.digitMax;
 }
 
-/** A digit that makes ten with a tile on the board, or a weighted one when the board has no tile. */
+/** With the round's steering chance the partner of a random tile on the board, otherwise a digit drawn by the round's weights. */
 function dropDigit(board: Board, round: number, roll: Stream): number {
   const steer = Math.max(FLOW.steerMin, FLOW.steerFirst - FLOW.steerStep * (round - 1));
   const tiles = board.cells.filter(isDigit);
