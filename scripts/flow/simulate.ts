@@ -1,17 +1,20 @@
 /**
  * Prints how far a careless and a greedy player get in Flow, to tune the `flow`
  * block of `src/engine/rules.ts`. Run it with `npm run flow:sim [runs]` (default
- * 2000 runs per player); seeds are fixed, so a rerun prints the same table.
+ * 2000 runs per player, at most 100000); seeds are fixed, so a rerun prints the same table.
  * A development script: never imported by `src/`.
  */
+import { argv } from 'node:process';
 import { isDigit } from '../../src/engine/board.ts';
 import { applyFlowSwipe, type FlowState, legalSwipes, type LegalSwipe, startFlow } from '../../src/engine/flow.ts';
 import { createRng, type Rng } from '../../src/engine/rng.ts';
+import { RULES } from '../../src/engine/rules.ts';
 
 const MAX_ROUND = 12;
 const REPORT_ROUNDS = 8;
 const MAX_SWIPES = 20000;
 const FIRST_SEED = 1000;
+const MAX_RUNS = 100_000;
 
 type Policy = (state: FlowState, rng: Rng) => LegalSwipe;
 
@@ -28,7 +31,7 @@ const greedy: Policy = (state, rng) => {
     if (outcome.kind !== 'merge') return false;
     const { cols } = state.board;
     const to = outcome.to.row * cols + outcome.to.col;
-    return state.board.cells.some((cell, i) => i !== to && i !== outcome.from.row * cols + outcome.from.col && isDigit(cell) && cell + outcome.sum === 10);
+    return state.board.cells.some((cell, i) => i !== to && i !== outcome.from.row * cols + outcome.from.col && isDigit(cell) && cell + outcome.sum === RULES.target);
   });
   if (setups.length > 0) return rng.pick(setups);
   return rng.pick(merges.length > 0 ? merges : moves);
@@ -44,8 +47,8 @@ function play(policy: Policy, seed: number): FlowState {
   return state;
 }
 
-const runs = Number(process.argv[2] ?? 2000);
-if (!Number.isInteger(runs) || runs < 1) throw new Error('runs must be a positive integer');
+const runs = Number(argv[2] ?? 2000);
+if (!Number.isInteger(runs) || runs < 1 || runs > MAX_RUNS) throw new Error(`runs must be an integer from 1 to ${MAX_RUNS}`);
 
 for (const [name, policy] of [['careless', careless], ['greedy', greedy]] as const) {
   const reached = new Array<number>(MAX_ROUND + 2).fill(0);
@@ -57,7 +60,7 @@ for (const [name, policy] of [['careless', careless], ['greedy', greedy]] as con
   }
   const won = Array.from({ length: REPORT_ROUNDS }, (_, i) => {
     const r = i + 1;
-    return `r${r}:${Math.round((reached[r + 1] / Math.max(1, reached[r])) * 100)}%`;
+    return reached[r] === 0 ? `r${r}:-` : `r${r}:${Math.round((reached[r + 1] / reached[r]) * 100)}%`;
   });
   console.log(`${name.padEnd(8)} rounds won, of the runs that reached them: ${won.join(' ')}  avg swipes ${Math.round(swipes / runs)}`);
 }

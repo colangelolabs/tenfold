@@ -4,4 +4,6 @@ declare module 'node:fs' {
 }
 
 /** The one process field the Flow simulation reads. */
-declare const process: { readonly argv: readonly string[] };
+declare module 'node:process' {
+  export const argv: readonly string[];
+}
