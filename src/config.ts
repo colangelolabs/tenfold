@@ -16,6 +16,26 @@ export const CONFIG = {
   starLandMs: 280,
   /** How long the notice after a Flow round stays on screen. */
   flowNoticeMs: 3000,
+  /** Tumble's screen: the loop, the effects and the audio. The jar's physics are tuned in `src/engine/rules.ts`. */
+  tumble: {
+    /** Most engine steps one frame runs, so a stalled tab does not spiral. */
+    maxStepsPerFrame: 8,
+    /** Wait between the run ending and its dialog, so the overflow is seen. */
+    overDelayMs: 900,
+    /** Room above the jar for the held disc, in jar units. */
+    zoneHeight: 30,
+    popMs: 320,
+    flashMs: 240,
+    particleMs: 650,
+    ringMs: 520,
+    floatMs: 1000,
+    shakeMs: 380,
+    shakeAmpPx: 6,
+    mergeParticles: 7,
+    burstParticlesPerDisc: 6,
+    /** Shortest time between two landing thuds. */
+    thudGapMs: 70,
+  },
   /** Shortest time between checks for a new version when the page returns to view. */
   updateCheckMs: 5 * 60 * 1000,
   /** Vibration patterns in milliseconds, on phones that have it. */

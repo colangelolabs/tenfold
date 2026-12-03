@@ -1,11 +1,13 @@
 import './style.css';
-import { isMuted, playClear, playMove, playWin, toggleMuted, unlockAudio } from './audio.ts';
+import { isMuted, playClear, playMove, playThud, playWin, toggleMuted, unlockAudio } from './audio.ts';
 import { CONFIG } from './config.ts';
 import { type Board, cellAt, type Dir, EMPTY, type Level, levelKey, type Pos, stoneCount, tileCount, wallCount } from './engine/board.ts';
 import { dailyIndex, dailyStreak, msUntilNextDaily, utcDate } from './engine/daily.ts';
+import type { TumbleEvent } from './engine/tumble.ts';
 import { applyFlowSwipe, type FlowState, flowGoal, roundToRecord, startFlow } from './engine/flow.ts';
 import { applySwipe, type GameState, isWon, markHinted, restart, starsFor, starsOf, startLevel, swipeCount, undo } from './engine/game.ts';
 import { RULES } from './engine/rules.ts';
+import { advance, canDrop, clampDropX, dropDisc, startTumble, type TumbleState } from './engine/tumble.ts';
 import { solve, startSolve, startStuckSearch } from './engine/solver.ts';
 import { applyOutcome, type Outcome, outcomeOf } from './engine/swipe.ts';
 import { buzz } from './haptics.ts';
@@ -14,9 +16,10 @@ import { DAILY_POOL } from './levels/daily-pool.ts';
 import { LEVELS } from './levels/levels.ts';
 import { levelState, nextLevel, recordDaily, recordFlow, recordSolve } from './progress.ts';
 import { BoardView } from './render.ts';
+import { TumbleView } from './tumble-view.ts';
 import { resultText, shareResult } from './share.ts';
 import { dropLegacyScores, loadProgress, saveProgress } from './storage.ts';
-import { cellText, clockText, dropText, flowTotalsText, hintCostText, hintMoveText, lineUnder, outcomeText, plural, roundNoticeText, starsText, streakText } from './text.ts';
+import { cellText, clockText, dropText, flowTotalsText, hintCostText, hintMoveText, lineUnder, outcomeText, plural, roundNoticeText, starsText, streakText, TUMBLE_RULES, tumbleTotalsText } from './text.ts';
 import { checkDue, createUpdateState, stampText } from './update.ts';
 import type { UpdateAction } from './update.ts';
 
@@ -44,6 +47,7 @@ const els = {
   daily: $('daily'),
   dailyNext: $('daily-next'),
   flow: $('flow'),
+  tumble: $('tumble'),
   game: $('game'),
   board: $('board'),
   grid: $('grid'),
@@ -57,6 +61,19 @@ const els = {
   flowTens: $('flow-tens'),
   flowBest: $('flow-best'),
   flowNotice: $('flow-notice'),
+  tumbleStats: $('tumble-stats'),
+  tumbleScore: $('tumble-score'),
+  tumbleBest: $('tumble-best'),
+  tumbleTens: $('tumble-tens'),
+  tumbleNext: $('tumble-next'),
+  jar: $('jar'),
+  jarCanvas: $<HTMLCanvasElement>('jar-canvas'),
+  tumbleRules: $('tumble-rules'),
+  tumbleOver: $('tumble-over'),
+  tumbleOverScore: $('tumble-over-score'),
+  tumbleOverSummary: $('tumble-over-summary'),
+  tumbleOverBest: $('tumble-over-best'),
+  tumbleAgain: $('tumble-again'),
   hint: $('hint'),
   note: $('note'),
   showHint: $('show-hint'),
@@ -85,6 +102,7 @@ const els = {
 
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const view = new BoardView(els.board, els.grid);
+const tumbleView = new TumbleView(els.jarCanvas, () => reducedMotion.matches);
 const input = attachInput(els.board, els.grid, {
   enabled: () => playing() !== null && !busy && dialog === null,
   onPreview: (from, dir) => {
@@ -106,6 +124,18 @@ let session: Session | null = null;
 let flow: FlowState | null = null;
 /** The best Flow round saved when the run began. */
 let flowStartBest = 0;
+/** The Tumble run in play; at most one of `session`, `flow` and `tumble` is set. */
+let tumble: TumbleState | null = null;
+/** Highest Tumble score this page has seen; scores are not saved. */
+let tumbleBest = 0;
+/** Where the held disc hangs, in jar units, and the release waiting for the cooldown, if any. */
+let aimX = RULES.tumble.jarWidth / 2;
+let queuedDrop: number | null = null;
+let aiming = false;
+let frameRequest = 0;
+let lastFrame = 0;
+let stepDebt = 0;
+let lastThud = 0;
 let noticeTimer: number | undefined;
 let lastNumber = 1;
 /** Bumped whenever the board changes under an animation, a stuck check or a hint search, so a late one gives up. */
@@ -160,6 +190,7 @@ function closeDialogs(): void {
   dialog = null;
   els.win.hidden = true;
   els.lost.hidden = true;
+  els.tumbleOver.hidden = true;
   els.game.inert = false;
 }
 
@@ -229,9 +260,20 @@ function renderFlow(): void {
   els.flow.setAttribute('aria-label', progress.flowBest > 0 ? `Flow, best round ${progress.flowBest}` : 'Flow');
 }
 
+function renderTumble(): void {
+  const title = document.createElement('span');
+  title.textContent = 'Tumble';
+  const best = document.createElement('span');
+  best.className = 'streak';
+  best.textContent = tumbleBest > 0 ? `Best ${tumbleBest}` : '';
+  els.tumble.replaceChildren(title, best);
+  els.tumble.setAttribute('aria-label', tumbleBest > 0 ? `Tumble, best score ${tumbleBest}` : 'Tumble');
+}
+
 function renderLevels(): void {
   renderDaily();
   renderFlow();
+  renderTumble();
   els.levelGrid.replaceChildren(...LEVELS.map((_, index) => levelButton(index + 1)));
 }
 
@@ -247,6 +289,7 @@ function takeUpdate(action: UpdateAction): void {
 function showLevels(): void {
   session = null;
   flow = null;
+  stopTumble();
   clearTimeout(noticeTimer);
   busy = false;
   epoch++;
@@ -296,6 +339,10 @@ function redraw(current: Session, message: string): void {
 /** Shows the game screen's parts for a level or for Flow. */
 function setFlowScreen(on: boolean): void {
   clearTimeout(noticeTimer);
+  els.board.hidden = false;
+  els.tumbleStats.hidden = true;
+  els.jar.hidden = true;
+  els.tumbleRules.hidden = true;
   els.flowNotice.textContent = '';
   els.levelStats.hidden = on;
   els.flowStats.hidden = !on;
@@ -307,6 +354,7 @@ function setFlowScreen(on: boolean): void {
 }
 
 function startSession(mode: Mode): void {
+  stopTumble();
   const level = levelOf(mode);
   if (mode.kind === 'level') lastNumber = mode.number;
   const state = startLevel(level);
@@ -352,6 +400,7 @@ function redrawFlow(state: FlowState, message: string, drop?: Pos): void {
 
 /** Starts a new Flow run from a fresh seed. */
 function beginFlow(): void {
+  stopTumble();
   session = null;
   flow = startFlow(crypto.getRandomValues(new Uint32Array(1))[0]);
   flowStartBest = progress.flowBest;
@@ -429,6 +478,164 @@ async function handleFlowSwipe(row: number, col: number, dir: Dir): Promise<void
     await sleep(stepMs());
     if (token === epoch) showLost(state);
   }
+}
+
+/** Draws the Tumble HUD from the run. */
+function renderTumbleHud(state: TumbleState): void {
+  els.tumbleScore.textContent = String(state.score);
+  els.tumbleBest.textContent = Math.max(tumbleBest, state.score) > 0 ? String(Math.max(tumbleBest, state.score)) : '-';
+  els.tumbleTens.textContent = String(state.tens);
+  els.tumbleNext.textContent = String(state.next);
+  els.tumbleNext.style.setProperty('--hue', String((state.next * 47) % 360));
+}
+
+/** Stops Tumble's loop and forgets the run. */
+function stopTumble(): void {
+  cancelAnimationFrame(frameRequest);
+  tumble = null;
+  queuedDrop = null;
+  aiming = false;
+  epoch++;
+}
+
+/** Starts a new Tumble run from a fresh seed. */
+function beginTumble(): void {
+  stopTumble();
+  session = null;
+  flow = null;
+  tumble = startTumble(crypto.getRandomValues(new Uint32Array(1))[0]);
+  busy = false;
+  closeDialogs();
+  els.stuck.hidden = true;
+  showScreen('game');
+  setFlowScreen(false);
+  els.levelStats.hidden = true;
+  els.undo.hidden = true;
+  els.showHint.hidden = true;
+  els.board.hidden = true;
+  els.tumbleStats.hidden = false;
+  els.jar.hidden = false;
+  els.tumbleRules.hidden = false;
+  els.tumbleRules.textContent = TUMBLE_RULES;
+  els.title.textContent = 'Tumble';
+  tumbleView.reset();
+  tumbleView.resize();
+  aimX = RULES.tumble.jarWidth / 2;
+  renderTumbleHud(tumble);
+  announce('Tumble. Drop discs; two of the same number merge into the next.');
+  lastFrame = 0;
+  stepDebt = 0;
+  frameRequest = requestAnimationFrame(tumbleFrame);
+}
+
+/** Drops the held disc at x if the cooldown allows, else keeps the release for when it does. */
+function releaseDisc(x: number): void {
+  if (!tumble || tumble.over) return;
+  if (canDrop(tumble)) {
+    tumble = dropDisc(tumble, x);
+    renderTumbleHud(tumble);
+  } else {
+    queuedDrop = x;
+  }
+}
+
+function tumbleFrame(now: number): void {
+  const current = tumble;
+  if (!current) return;
+  frameRequest = requestAnimationFrame(tumbleFrame);
+  const stepMs = RULES.tumble.stepSeconds * 1000;
+  stepDebt += lastFrame === 0 ? 0 : Math.min(now - lastFrame, stepMs * CONFIG.tumble.maxStepsPerFrame);
+  lastFrame = now;
+  const steps = Math.floor(stepDebt / stepMs);
+  stepDebt -= steps * stepMs;
+  if (queuedDrop !== null && canDrop(current)) {
+    const x = queuedDrop;
+    queuedDrop = null;
+    releaseDisc(x);
+  }
+  if (steps > 0 && tumble) {
+    const result = advance(tumble, steps);
+    tumble = result.state;
+    handleTumbleEvents(result.events, now);
+    renderTumbleHud(tumble);
+  }
+  if (tumble) tumbleView.draw(tumble, aimX, canDrop(tumble), now);
+}
+
+function handleTumbleEvents(events: readonly TumbleEvent[], now: number): void {
+  tumbleView.addEvents(events, now);
+  for (const event of events) {
+    if (event.kind === 'merge') {
+      playClear(event.chain - 1);
+      buzz('clear');
+      if (event.chain >= 2) announce(`Chain ${event.chain}.`);
+    } else if (event.kind === 'hit') {
+      if (now - lastThud >= CONFIG.tumble.thudGapMs) {
+        lastThud = now;
+        playThud(event.speed);
+      }
+    } else if (event.kind === 'burst') {
+      playWin();
+      buzz('clear');
+      announce(`Ten. ${plural(event.cleared.length, 'disc')} cleared.`);
+    } else if (event.kind === 'over') {
+      void showTumbleOver();
+    }
+  }
+}
+
+async function showTumbleOver(): Promise<void> {
+  const ended = tumble;
+  if (!ended) return;
+  const token = ++epoch;
+  const record = ended.score > tumbleBest;
+  const previousBest = tumbleBest;
+  tumbleBest = Math.max(tumbleBest, ended.score);
+  renderTumbleHud(ended);
+  await sleep(CONFIG.tumble.overDelayMs);
+  if (token !== epoch) return;
+  els.tumbleOverScore.textContent = String(ended.score);
+  els.tumbleOverSummary.textContent = tumbleTotalsText(ended.tens, ended.highest);
+  els.tumbleOverBest.textContent = record ? 'New best score!' : `Best score: ${previousBest}`;
+  announce(`The jar overflowed. Score ${ended.score}. ${tumbleTotalsText(ended.tens, ended.highest)}`);
+  openDialog(els.tumbleOver, els.tumbleAgain);
+}
+
+/** Pointer control of the jar: press and slide to aim, lift to drop. */
+function wireJar(): void {
+  const canvas = els.jarCanvas;
+  const aimAt = (event: PointerEvent): void => {
+    const held = tumble?.held;
+    if (held === undefined) return;
+    aimX = clampDropX(held, tumbleView.worldX(event.clientX));
+  };
+  canvas.addEventListener('pointerdown', (event) => {
+    if (!tumble || tumble.over || dialog || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    aiming = true;
+    canvas.setPointerCapture(event.pointerId);
+    aimAt(event);
+  });
+  canvas.addEventListener('pointermove', (event) => {
+    if (aiming) aimAt(event);
+  });
+  canvas.addEventListener('pointerup', (event) => {
+    if (!aiming) return;
+    aiming = false;
+    aimAt(event);
+    releaseDisc(aimX);
+  });
+  canvas.addEventListener('pointercancel', () => {
+    aiming = false;
+  });
+  canvas.addEventListener('contextmenu', (event) => event.preventDefault());
+  new ResizeObserver(() => tumbleView.resize()).observe(canvas);
+  document.addEventListener('visibilitychange', () => {
+    cancelAnimationFrame(frameRequest);
+    if (document.visibilityState === 'visible' && tumble) {
+      lastFrame = 0;
+      frameRequest = requestAnimationFrame(tumbleFrame);
+    }
+  });
 }
 
 /** Shows or hides the stuck banner, announcing it when it appears. */
@@ -612,9 +819,11 @@ function runCommand(command: Command): void {
     renderMute();
     return;
   }
-  if (!session && !flow) return;
+  if (!session && !flow && !tumble) return;
   if (command === 'back') showLevels();
-  else if (flow) {
+  else if (tumble) {
+    if (command === 'restart') beginTumble();
+  } else if (flow) {
     if (command === 'restart') beginFlow();
   } else if (command === 'hint') void showHint();
   else rewind(command === 'undo' ? undo : restart);
@@ -645,6 +854,10 @@ function wireUp(): void {
 
   els.daily.addEventListener('click', () => startSession({ kind: 'daily', date: utcDate(new Date()) }));
   els.flow.addEventListener('click', beginFlow);
+  els.tumble.addEventListener('click', beginTumble);
+  els.tumbleAgain.addEventListener('click', beginTumble);
+  $('tumble-levels').addEventListener('click', showLevels);
+  wireJar();
   els.lostAgain.addEventListener('click', beginFlow);
   $('lost-levels').addEventListener('click', showLevels);
   $('back').addEventListener('click', showLevels);

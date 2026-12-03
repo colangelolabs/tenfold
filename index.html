@@ -18,6 +18,7 @@
         <div class="modes">
           <button id="daily" type="button" class="primary"></button>
           <button id="flow" type="button" class="primary"></button>
+          <button id="tumble" type="button" class="primary"></button>
         </div>
         <p id="daily-next" class="help" hidden></p>
         <div id="level-grid" class="level-grid" role="group" aria-label="Levels"></div>
@@ -43,6 +44,17 @@
           <div class="stat"><span class="label">Best</span><span id="flow-best" class="value">-</span></div>
         </div>
 
+        <div id="tumble-stats" class="stats" hidden>
+          <div class="stat"><span class="label">Score</span><span id="tumble-score" class="value">0</span></div>
+          <div class="stat"><span class="label">Best</span><span id="tumble-best" class="value">-</span></div>
+          <div class="stat"><span class="label">Tens</span><span id="tumble-tens" class="value">0</span></div>
+          <div class="stat"><span class="label">Next</span><span id="tumble-next" class="chip"></span></div>
+        </div>
+
+        <div id="jar" class="jar" hidden>
+          <canvas id="jar-canvas" role="img" aria-label="Tumble jar"></canvas>
+        </div>
+
         <div id="board" class="board" tabindex="0" role="group" aria-label="Game board">
           <div id="grid" class="grid"></div>
         </div>
@@ -55,6 +67,7 @@
           </div>
         </div>
 
+        <p id="tumble-rules" class="legend" hidden></p>
         <p id="flow-notice" class="legend notice" hidden></p>
         <p id="hint" class="legend" hidden></p>
         <p id="note" class="legend" hidden></p>
@@ -95,6 +108,19 @@
           <div class="actions">
             <button id="lost-again" type="button" class="primary">Play again</button>
             <button id="lost-levels" type="button" class="secondary">Levels</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="tumble-over" class="overlay" role="dialog" aria-modal="true" aria-labelledby="tumble-over-title" hidden>
+        <div class="dialog">
+          <h2 id="tumble-over-title">The jar overflowed</h2>
+          <p id="tumble-over-score" class="final"></p>
+          <p id="tumble-over-summary" class="help"></p>
+          <p id="tumble-over-best" class="help"></p>
+          <div class="actions">
+            <button id="tumble-again" type="button" class="primary">Play again</button>
+            <button id="tumble-levels" type="button" class="secondary">Levels</button>
           </div>
         </div>
       </div>

@@ -86,3 +86,9 @@ export const dropText = (digit: number, row: number, col: number): string => `Ne
 
 /** What a Flow run made in all: its tens and its swipes. */
 export const flowTotalsText = (totalTens: number, swipes: number): string => `${plural(totalTens, 'ten')} in ${plural(swipes, 'swipe')}.`;
+
+/** The one rules line under Tumble's jar. */
+export const TUMBLE_RULES = 'Drop discs. Two of the same number merge into the next. A 10 bursts and clears the discs around it. Do not let the jar overflow.';
+
+/** What a Tumble run made in all, for the dialog and a screen reader. */
+export const tumbleTotalsText = (tens: number, highest: number): string => `${plural(tens, 'ten')} made. Highest number: ${highest}.`;
