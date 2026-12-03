@@ -10,7 +10,7 @@ import { solve } from '../../src/engine/solver.ts';
 import { assess, canonicalKey, drawBoard } from './boards.ts';
 import { difficulty } from './difficulty.ts';
 import { type Band, MECHANICS, type Mechanic, PARAMS, type Range, type Section } from './params.ts';
-import { createRng } from './rng.ts';
+import { createRng } from '../../src/engine/rng.ts';
 
 interface Entry {
   readonly board: Board;

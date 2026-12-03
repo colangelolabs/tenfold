@@ -1,7 +1,7 @@
 import { type Board, formatBoard, isCleared, parseBoard } from '../src/engine/board.ts';
 import { startLevel } from '../src/engine/game.ts';
 import { stepsFrom } from '../src/engine/solver.ts';
-import type { Rng } from '../scripts/levels/rng.ts';
+import type { Rng } from '../src/engine/rng.ts';
 
 /** A board from its rows in the text form. */
 export const board = (...rows: string[]): Board => parseBoard(rows);

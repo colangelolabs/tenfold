@@ -3,7 +3,7 @@ import { applyOutcome, outcomeOf } from '../src/engine/swipe.ts';
 import { DOUBLER, isCleared, STONE, WILD } from '../src/engine/board.ts';
 import { RULES } from '../src/engine/rules.ts';
 import { checkStuck, lowerBound, solve, startSolve, startStuckSearch, stepsFrom } from '../src/engine/solver.ts';
-import { createRng } from '../scripts/levels/rng.ts';
+import { createRng } from '../src/engine/rng.ts';
 import { board, mechanicsOf, plainPar, randomBoard, rowsOf } from './helpers.ts';
 
 const rules = RULES as { slideMerges: boolean };

@@ -3,7 +3,7 @@ import { type Board, boardKey, DOUBLER, EMPTY, freeze, isCleared, isConnected, S
 import { lowerBound, startStuckSearch, solve, stepsFrom } from '../../src/engine/solver.ts';
 import { RULES } from '../../src/engine/rules.ts';
 import { type Band, PARAMS, type Range } from './params.ts';
-import type { Rng } from './rng.ts';
+import type { Rng } from '../../src/engine/rng.ts';
 
 /** Tile digits in groups that each sum to the target, so the whole sums to a multiple of it. */
 function drawDigits(tiles: number, rng: Rng): number[] {

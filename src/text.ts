@@ -77,3 +77,12 @@ export function legendText(board: Board): string {
 
 /** The line under a level's board: its own hint, else the legend of the special pieces it holds. */
 export const lineUnder = (level: Level, board: Board): string => level.hint ?? legendText(board);
+
+/** The notice after a Flow round is won, naming the next round's goal. */
+export const roundNoticeText = (round: number, nextGoal: number): string => `Round ${round} complete. Round ${round + 1}: ${nextGoal} tens.`;
+
+/** What a dropped tile is and where, for a screen reader. */
+export const dropText = (digit: number, row: number, col: number): string => `New ${digit}, row ${row + 1}, column ${col + 1}.`;
+
+/** What a Flow run made in all: its tens and its swipes. */
+export const flowTotalsText = (totalTens: number, swipes: number): string => `${plural(totalTens, 'ten')} in ${plural(swipes, 'swipe')}.`;

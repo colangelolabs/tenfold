@@ -1,4 +1,7 @@
-/** A seeded generator (mulberry32), so a rerun of the level generator reproduces its files. */
+/**
+ * A seeded generator (mulberry32), shared by the level generator and Flow, so a
+ * seed always gives the same stream.
+ */
 export interface Rng {
   /** A float in [0, 1). */
   next(): number;
@@ -9,13 +12,20 @@ export interface Rng {
   shuffle<T>(list: readonly T[]): T[];
 }
 
+/** One step of the stream: the next state, a 32-bit integer a caller keeps as plain data, and a float in [0, 1). */
+export function step(state: number): { readonly state: number; readonly value: number } {
+  const next = (state + 0x6d2b79f5) | 0;
+  let t = Math.imul(next ^ (next >>> 15), next | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return { state: next, value: ((t ^ (t >>> 14)) >>> 0) / 4294967296 };
+}
+
 export function createRng(seed: number): Rng {
   let state = seed | 0;
   const next = (): number => {
-    state = (state + 0x6d2b79f5) | 0;
-    let t = Math.imul(state ^ (state >>> 15), state | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    const drawn = step(state);
+    state = drawn.state;
+    return drawn.value;
   };
   const int = (min: number, max: number): number => min + Math.floor(next() * (max - min + 1));
   return {

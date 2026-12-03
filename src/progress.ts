@@ -12,9 +12,11 @@ export interface Progress {
   readonly stars: Readonly<Record<string, number>>;
   /** Most stars earned per daily, keyed like `daily`. */
   readonly dailyStars: Readonly<Record<string, number>>;
+  /** The highest Flow round reached; 0 for none. */
+  readonly flowBest: number;
 }
 
-export const EMPTY_PROGRESS: Progress = { solved: [], best: {}, daily: {}, stars: {}, dailyStars: {} };
+export const EMPTY_PROGRESS: Progress = { solved: [], best: {}, daily: {}, stars: {}, dailyStars: {}, flowBest: 0 };
 
 export type LevelState = 'solved' | 'open' | 'locked';
 
@@ -23,6 +25,7 @@ const MAX_ENTRIES = 1000;
 const MAX_COUNT = 100_000;
 const MAX_STARS = 3;
 const MAX_LEVEL = 1000;
+const MAX_ROUND = 1000;
 const BOARD_KEY = /^[.#X*Da-i1-9/]{1,40}$/;
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -63,7 +66,8 @@ export function parseProgress(text: string | null): Progress {
   const daily = counts(data.daily, DATE_KEY, MAX_COUNT);
   const stars = counts(data.stars, BOARD_KEY, MAX_STARS);
   const dailyStars = counts(data.dailyStars, DATE_KEY, MAX_STARS);
-  return solved && best && daily && stars && dailyStars ? { solved, best, daily, stars, dailyStars } : EMPTY_PROGRESS;
+  const flowBest = isInRange(data.flowBest, MAX_ROUND) ? data.flowBest : 0;
+  return solved && best && daily && stars && dailyStars ? { solved, best, daily, stars, dailyStars, flowBest } : EMPTY_PROGRESS;
 }
 
 /** Reads the earlier format, where `solved` is a count: levels 1 to that number. Bests and dailies carry over. */
@@ -117,3 +121,6 @@ export const recordDaily = (progress: Progress, date: string, swipes: number, st
   daily: newest(Object.entries(fewer(progress.daily, date, swipes))),
   dailyStars: newest(Object.entries(more(progress.dailyStars, date, stars))),
 });
+
+/** Records the Flow round reached, keeping the highest. */
+export const recordFlow = (progress: Progress, round: number): Progress => ({ ...progress, flowBest: Math.max(progress.flowBest, round) });

@@ -8,6 +8,11 @@ touching input or rendering.
   unsolved levels are open, the search budget) lives in `src/engine/rules.ts`.
   The generator and the solver read the switch, so a change to it is followed by
   `npm run levels`.
+- **Flow's tuning** (board side, starting tiles, the first goal and its step,
+  the digit weights and the steering of drops per round) is the `flow` block of
+  `src/engine/rules.ts`. It is tuned by simulating a careless player and a
+  greedy one over many seeded runs, not by feel. The stream behind both Flow and
+  the generator is `src/engine/rng.ts`.
 - **Level generation** has two modules under `scripts/levels/`: the generator
   parameters (seed, level counts, tutorial boards, hints and the sections) in
   `params.ts`, and the difficulty ordering in `difficulty.ts`. A section is a run
@@ -17,7 +22,8 @@ touching input or rendering.
   own, so the score falls at the first level of every section, which starts again
   from small boards.
 - **Presentation tuning** (swipe thresholds, animation time, search slice
-  sizes, star timing, vibration patterns, audio) lives in `src/config.ts`.
+  sizes, star timing, how long the Flow round notice stays, vibration patterns,
+  audio) lives in `src/config.ts`.
 - **Input and rendering** (`src/input.ts`, `src/render.ts`, `src/main.ts`) hold
   no rule and no tuning value of the play rules: they ask the engine.
 - **The generated level modules** (`src/levels/levels.ts`,
