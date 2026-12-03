@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { applyOutcome, outcomeOf } from '../src/engine/swipe.ts';
-import { isCleared } from '../src/engine/board.ts';
+import { DOUBLER, isCleared, STONE, WILD } from '../src/engine/board.ts';
 import { RULES } from '../src/engine/rules.ts';
 import { checkStuck, lowerBound, solve, startSolve, startStuckSearch, stepsFrom } from '../src/engine/solver.ts';
 import { createRng } from '../scripts/levels/rng.ts';
@@ -62,6 +62,7 @@ describe('solve', () => {
     expect(par('235')).toBe(2);
     expect(par('4..6')).toBe(1);
     expect(par('5.#', '.5.')).toBe(2);
+    expect(par('*55')).toBe(1);
     expect(par('*.7', '.5.', 'D..')).toBe(3);
   });
 
@@ -91,44 +92,53 @@ describe('lowerBound', () => {
     expect(lowerBound(board('X.'))).toBe(0);
   });
 
-  it('does not mix up boards whose tile counts differ only in a kind that holds more than 15', () => {
-    lowerBound(board('****', '****', '****', '****'));
-    expect(lowerBound(board('1*9'))).toBe(-1);
+  it('is 0 for a board with no number left, whatever stones, wild and doubling tiles stay', () => {
+    for (const rows of [['#'], ['#X'], ['*'], ['D'], ['*D'], ['DD'], ['***'], ['#*D', 'X..']]) expect(lowerBound(board(...rows)), rows.join('/')).toBe(0);
   });
 
-  it('is -1 for tiles that cannot split into tens and for stones with nothing to break them', () => {
+  it('does not charge for a stone, a wild or a doubling tile that stays', () => {
+    expect(lowerBound(board('46', '.#'))).toBe(1);
+    expect(lowerBound(board('#46'))).toBe(1);
+    expect(lowerBound(board('*55'))).toBe(1);
+    expect(lowerBound(board('D55'))).toBe(1);
+    expect(lowerBound(board('*37'))).toBe(1);
+    expect(lowerBound(board('46D*'))).toBe(1);
+  });
+
+  it('does not mix up boards whose tile counts differ only in a kind that holds many', () => {
+    expect(lowerBound(board('****', '****', '****', '***1'))).toBe(1);
+    expect(lowerBound(board('1*9'))).toBe(1);
+  });
+
+  it('is -1 for numbers that cannot split into tens', () => {
     expect(lowerBound(board('1.1'))).toBe(-1);
-    expect(lowerBound(board('#'))).toBe(-1);
-    expect(lowerBound(board('#X'))).toBe(-1);
+    expect(lowerBound(board('1#1'))).toBe(-1);
   });
 
-  it('is -1 when stones lie too far apart for the clears left to break', () => {
-    expect(lowerBound(board('#...#', '.....', '.46..', '.....', '#....'))).toBe(-1);
-    expect(lowerBound(board('#....', '.....', '.46..', '.....', '#...#'))).toBe(-1);
-    expect(lowerBound(board('#....', '.....', '.46..', '.....', '.....'))).toBe(1);
-    expect(lowerBound(board('#..#', '.46.', '....'))).toBe(1);
+  it('ignores how far apart stones lie, as none needs breaking', () => {
+    expect(lowerBound(board('#...#', '.....', '.46..', '.....', '#....'))).toBe(1);
+    expect(lowerBound(board('#....', '.....', '.46..', '.....', '#...#'))).toBe(1);
   });
 
-  it('counts a frozen tile by its digit, and a frozen tile far from every clear as an obstacle like a stone', () => {
+  it('counts a frozen tile by its digit, and frozen tiles far from every clear that is left as dead', () => {
     expect(lowerBound(board('a9'))).toBe(1);
     expect(lowerBound(board('a469'))).toBe(2);
     expect(lowerBound(board('c7'))).toBe(1);
     expect(lowerBound(board('a1'))).toBe(-1);
-    expect(lowerBound(board('a...#', '.....', '.469.', '.....', '#....'))).toBe(-1);
-    expect(lowerBound(board('a...#', '.....', '.469.', '.....', '.....'))).toBe(2);
+    expect(lowerBound(board('c...g', '.....', '..5..', '.....', 'e....'))).toBe(-1);
+    expect(lowerBound(board('c...g', '.....', '..5..', '.....', '5....'))).toBe(2);
   });
 
   it('searches the joins when a wild or doubling tile is on the board', () => {
     expect(lowerBound(board('*5'))).toBe(1);
-    expect(lowerBound(board('**'))).toBe(1);
     expect(lowerBound(board('D5'))).toBe(1);
     expect(lowerBound(board('*355'))).toBe(2);
     expect(lowerBound(board('D34'))).toBe(2);
     expect(lowerBound(board('*3', '5.', '5.'))).toBe(2);
   });
 
-  it('is -1 for a wild or doubling tile that no join can use up', () => {
-    for (const rows of [['*'], ['D'], ['*55'], ['D55'], ['*37'], ['D7'], ['*D'], ['DD'], ['***']]) expect(lowerBound(board(...rows)), rows.join('/')).toBe(-1);
+  it('is -1 for numbers that a wild or doubling tile cannot help clear', () => {
+    for (const rows of [['*99'], ['*999'], ['D7'], ['D77'], ['D9'], ['D1.2']]) expect(lowerBound(board(...rows)), rows.join('/')).toBe(-1);
   });
 });
 
@@ -152,15 +162,23 @@ describe('stuck search', () => {
     expect(verdict('1X9')).toBe('dead');
   });
 
-  it('proves a board dead by a wild, doubling or frozen tile that nothing can use', () => {
-    expect(verdict('*')).toBe('dead');
-    expect(verdict('*37')).toBe('dead');
+  it('proves a board dead by a doubling or frozen tile that nothing can use', () => {
     expect(verdict('D7')).toBe('dead');
     expect(verdict('a1')).toBe('dead');
+    expect(verdict('a9')).toBe('dead');
+  });
+
+  it('finds a board alive when its numbers clear and a stone, wild tile or doubling tile stays', () => {
+    for (const rows of [['*'], ['D'], ['#'], ['*37'], ['D55'], ['46', '..', '.#'], ['#.5.5'], ['5.5', 'X*.']]) expect(verdict(...rows), rows.join('/')).toBe('alive');
+  });
+
+  it('is dead only for the numbers, not for what stays: a stone that blocks them', () => {
+    expect(verdict('5#5')).toBe('dead');
+    expect(verdict('5#5', '...')).toBe('alive');
   });
 
   it('steps in slices and reports pending until it is done', () => {
-    const run = startStuckSearch(board('5...5', '.....', '..##.', '.....', '.....'));
+    const run = startStuckSearch(board('1...9', '.....', '..X..', '.....', '2...8'));
     expect(run.step(1)).toBe('pending');
     let result = run.step(1);
     while (result === 'pending') result = run.step(50);
@@ -179,7 +197,7 @@ describe('stuck search', () => {
   });
 
   it('keeps answering unknown once the budget is spent', () => {
-    const run = startStuckSearch(board('5...5', '.....', '..##.', '.....', '.....'), new Set(), 3);
+    const run = startStuckSearch(board('1...9', '.....', '..X..', '.....', '2...8'), new Set(), 1);
     let result = run.step(1000);
     expect(result).toBe('unknown');
     for (let i = 0; i < 3; i++) {
@@ -191,12 +209,15 @@ describe('stuck search', () => {
 
 describe('the solver against a plain search', () => {
   const MIN_EACH = 25;
+  /** Boards the shortest solution wins with a stone, a wild tile or a doubling tile left, of each. */
+  const MIN_LEFT = 10;
   const PLAIN_CAP = 20_000;
 
   /** Draws seeded boards and calls `check` on each that the plain search settles under its cap. */
   const sample = (seed: number, draws: number, check: (start: ReturnType<typeof randomBoard>, par: number | null, name: string) => void) => {
     const rng = createRng(seed);
     const seen = { walls: 0, stones: 0, frozen: 0, wild: 0, doubling: 0 };
+    const left = { stone: 0, wild: 0, doubling: 0 };
     let alive = 0;
     let dead = 0;
     for (let draw = 0; draw < draws; draw++) {
@@ -205,10 +226,19 @@ describe('the solver against a plain search', () => {
       if (par === 'capped') continue;
       check(start, par, rowsOf(start).join('/'));
       if (par === null) dead++;
-      else alive++;
+      else {
+        alive++;
+        const solution = solve(start);
+        if (solution.status === 'solved') {
+          const won = solution.moves.reduce((now, move) => applyOutcome(now, outcomeOf(now, move.row, move.col, move.dir)), start);
+          if (won.cells.includes(STONE)) left.stone++;
+          if (won.cells.includes(WILD)) left.wild++;
+          if (won.cells.includes(DOUBLER)) left.doubling++;
+        }
+      }
       for (const [mechanic, shown] of Object.entries(mechanicsOf(rowsOf(start)))) if (shown) seen[mechanic as keyof typeof seen]++;
     }
-    return { alive, dead, seen };
+    return { alive, dead, seen, left };
   };
 
   it('keeps the bound at or under the par, -1 only for boards no play clears, and falling by at most a swipe a step', () => {
@@ -228,7 +258,7 @@ describe('the solver against a plain search', () => {
   }, 30_000);
 
   it('finds the plain par, and a stuck check is never dead where a play clears the board and never alive where none does', () => {
-    const { alive, dead, seen } = sample(2024, 250, (start, par, name) => {
+    const { alive, dead, seen, left } = sample(2024, 250, (start, par, name) => {
       const solution = solve(start);
       if (solution.status !== 'unknown') expect(solution.status === 'solved' ? solution.moves.length : null, name).toBe(par);
       const verdict = checkStuck(start);
@@ -237,6 +267,7 @@ describe('the solver against a plain search', () => {
     expect(alive).toBeGreaterThanOrEqual(MIN_EACH);
     expect(dead).toBeGreaterThanOrEqual(MIN_EACH);
     for (const count of Object.values(seen)) expect(count).toBeGreaterThanOrEqual(MIN_EACH);
+    for (const count of Object.values(left)) expect(count).toBeGreaterThanOrEqual(MIN_LEFT);
   }, 30_000);
 
   it('agrees with the plain search with the slide switch off too', () => {

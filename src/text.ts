@@ -1,5 +1,5 @@
 /** Words for what the game shows and says: stars, cells, the result of a swipe, hints and streaks. */
-import { type Dir, digitOf, DOUBLER, EMPTY, isFrozen, STONE, WALL, WILD } from './engine/board.ts';
+import { type Board, type Dir, type Level, digitOf, DOUBLER, EMPTY, isFrozen, STONE, WALL, WILD } from './engine/board.ts';
 import type { Outcome, Refusal } from './engine/swipe.ts';
 
 export const starsText = (stars: number): string => '★'.repeat(stars) + '☆'.repeat(3 - stars);
@@ -58,3 +58,17 @@ export const hintCostText = (cap: number): string => `Hint used: ${plural(cap, '
 
 /** What a hint's arrow asks for, for a screen reader. */
 export const hintMoveText = (row: number, col: number, dir: Dir): string => `Hint: swipe row ${row + 1}, column ${col + 1} ${dir}.`;
+
+/** The special pieces, in the order the levels introduce them, each with what it does in a few words. */
+const PIECES: readonly { readonly has: (cell: number) => boolean; readonly text: string }[] = [
+  { has: (cell) => cell === STONE, text: 'Stone: blocks the way and breaks when a pair clears beside it. It may stay.' },
+  { has: isFrozen, text: 'Frozen: thaws when a pair clears beside it, then clear it too.' },
+  { has: (cell) => cell === WILD, text: 'Star: clears with any one tile, or stays unused.' },
+  { has: (cell) => cell === DOUBLER, text: '×2: doubles the tile it meets, or clears with a 5. It may stay.' },
+];
+
+/** One line naming each special piece a board holds and what it does; empty for a board with none. */
+export const legendText = (board: Board): string => PIECES.filter(({ has }) => board.cells.some(has)).map(({ text }) => text).join(' ');
+
+/** The line under a level's board: its own hint, else the legend of the special pieces it holds. */
+export const lineUnder = (level: Level, board: Board): string => level.hint ?? legendText(board);

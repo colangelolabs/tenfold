@@ -1,6 +1,6 @@
 # Tenfold
 
-A number puzzle for phones and desktops: swipe tiles together to make ten and clear the board in as few swipes as you can. It has 100 levels and a daily, installs as an app and plays offline.
+A number puzzle for phones and desktops: swipe tiles together to make ten and clear every number in as few swipes as you can. It has 100 levels and a daily, installs as an app and plays offline.
 
 ## Run it
 
@@ -18,7 +18,7 @@ Node 22 or newer is required.
 
 ## How to play
 
-**The board.** A level is a fixed board of at most 5 by 5 cells. A cell is empty, a wall, a stone, or holds a tile. A digit tile shows 1 to 9. Walls are gaps in the board, so a board can be an L, a ring or a corridor; in every level the cells that are not walls form one connected region. You win when no tile and no stone is left; walls stay and do not count.
+**The board.** A level is a fixed board of at most 5 by 5 cells. A cell is empty, a wall, a stone, or holds a tile. A digit tile shows 1 to 9. Walls are gaps in the board, so a board can be an L, a ring or a corridor; in every level the cells that are not walls form one connected region. You win as soon as no number is left: no digit tile and no frozen tile. Stones, wild tiles, doubling tiles and walls may stay.
 
 **Swiping.** Drag a tile toward a neighbouring cell.
 
@@ -30,20 +30,20 @@ Node 22 or newer is required.
 
 **New tiles.**
 
-- **Stone** (hatched): never moves and takes no swipe. It breaks when a pair clears beside it.
-- **Frozen tile** (a digit with a frost border and a snowflake): cannot be swiped, nothing merges into it or clears with it, and a slide stops beside it. It thaws into an ordinary tile of its digit when a pair clears orthogonally beside it, the trigger that breaks a stone.
-- **Wild tile** (a star): moves and slides like a tile. With any digit tile, swiped either onto the other or by a slide, both clear whatever the digit; with another wild tile both clear. It never merges, and a doubling tile refuses it.
-- **Doubling tile** (×2): moves and slides like a tile. With a digit tile v, swiped either onto the other or by a slide: if 2v is under 10 the cell swiped toward holds one tile of 2v and the doubling tile is used up; if v is 5 both clear; if v is over 5 the swipe is refused. Two doubling tiles refuse each other.
+- **Stone** (hatched): an obstacle that never moves and takes no swipe. It breaks when a pair clears beside it, and may stay to the end.
+- **Frozen tile** (a digit with a frost border and a snowflake): cannot be swiped, nothing merges into it or clears with it, and a slide stops beside it. It thaws into an ordinary tile of its digit when a pair clears orthogonally beside it, the trigger that breaks a stone. It is a number, so it must thaw and clear before you win.
+- **Wild tile** (a star): moves and slides like a tile. With any digit tile, swiped either onto the other or by a slide, both clear whatever the digit; with another wild tile both clear. It never merges, and a doubling tile refuses it. It may stay unused.
+- **Doubling tile** (×2): moves and slides like a tile. With a digit tile v, swiped either onto the other or by a slide: if 2v is under 10 the cell swiped toward holds one tile of 2v and the doubling tile is used up; if v is 5 both clear; if v is over 5 the swipe is refused. Two doubling tiles refuse each other. It may stay unused.
 
 Nothing is random: every legal swipe counts one swipe.
 
-**Par and stars.** Each level shows its par, the fewest swipes that clear it. Finishing at par or under earns 3 stars, within 2 swipes of par earns 2, and any solve earns 1. The game keeps your fewest swipes for each level.
+**Par and stars.** Each level shows its par, the fewest swipes that clear every number. Finishing at par or under earns 3 stars, within 2 swipes of par earns 2, and any solve earns 1. The game keeps your fewest swipes for each level.
 
-**Undo, restart and stuck.** Undo takes back one swipe at a time, back to the start, and Restart begins the level again; both are always available. When no run of swipes can clear the board any more, a banner under the board says so and offers Undo or Retry; the board stays playable, and the banner goes once a position that can still be cleared is back. A board the search cannot settle within its limit is never called stuck.
+**Undo, restart and stuck.** Undo takes back one swipe at a time, back to the start, and Restart begins the level again; both are always available. When no run of swipes can clear the numbers left any more, a banner under the board says so and offers Undo or Retry; the board stays playable, and the banner goes once a position that can still be cleared is back. A board the search cannot settle within its limit is never called stuck.
 
-**Hints.** The Hint button (or H) points an arrow at the first swipe of a shortest solution from the current position; the arrow goes away with your next swipe. If the board can no longer be cleared it says so and points you to Undo; if the search cannot settle within its limit it says no hint is available. A solve in which a hint was shown earns at most 2 stars, whatever its swipes. Undo keeps that mark, Restart clears it. Levels 1 to 3 always show their arrow for free and have no Hint button.
+**Hints.** The Hint button (or H) points an arrow at the first swipe of a shortest solution from the current position; the arrow goes away with your next swipe. If the numbers left can no longer be cleared it says so and points you to Undo; if the search cannot settle within its limit it says no hint is available. A solve in which a hint was shown earns at most 2 stars, whatever its swipes. Undo keeps that mark, Restart clears it. Levels 1 to 3 always show their arrow for free and have no Hint button.
 
-**Levels.** Levels 1 to 3 teach a clear, a merge and a slide that clears on contact, with an arrow on the board showing the next swipe of a shortest solution. Plain boards follow to level 15. Then each new tile or cell gets a section of 15 levels: walls from level 16, stones from 31, frozen tiles from 46, wild tiles from 61 and doubling tiles from 76. A mixed finale of levels 91 to 100 combines them. Every section starts again from small boards and rises in difficulty, and the first level of a section carries a one-line hint that explains its new piece. Later boards of a section may reuse earlier pieces. The first 3 unsolved levels are open to play, so you can skip a hard one; the level select marks each level solved (with its stars), open or locked, and Next goes to the next open level you have not solved.
+**Levels.** Levels 1 to 3 teach a clear, a merge and a slide that clears on contact, with an arrow on the board showing the next swipe of a shortest solution. Plain boards follow to level 15. Then each new tile or cell gets a section of 15 levels: walls from level 16, stones from 31, frozen tiles from 46, wild tiles from 61 and doubling tiles from 76. A mixed finale of levels 91 to 100 combines them. Every section starts again from small boards and rises in difficulty, and the first level of a section carries a one-line hint that explains its new piece. A board with no hint of its own that holds a stone, frozen, wild or doubling tile shows a one-line legend under it naming each kind present. Later boards of a section may reuse earlier pieces. The first 3 unsolved levels are open to play, so you can skip a hard one; the level select marks each level solved (with its stars), open or locked, and Next goes to the next open level you have not solved.
 
 **Daily.** The Daily button opens the level of the UTC date, the same for everyone; Hint and its star cap work the same there. Once solved it offers Share, which uses the native share sheet and falls back to the clipboard. The button shows your streak, the run of consecutive UTC dates solved (counted up to 1,000 days) ending today, or ending yesterday while today's is unsolved; once today's is solved it shows a countdown to the next daily at UTC midnight. The shared text adds the streak when it is 2 days or more.
 
@@ -59,7 +59,7 @@ Nothing is random: every legal swipe counts one swipe.
 Three kinds of value, each in a module of its own; input and rendering hold none of them.
 
 - **The play rules** (target, board side, digit range, the `slideMerges` switch, star thresholds, the star cap of a hint, how many unsolved levels are open, the search budget): `src/engine/rules.ts`. The generator and the solver read the switch, so after changing it run `npm run levels` to regenerate levels that match.
-- **The levels**: `scripts/levels/params.ts` holds the generator parameters (seed, how many levels, the tutorial boards and hints, and the sections: where each starts, which piece it introduces with its hint, and its bands of board sizes, tile mix and par range) and `scripts/levels/difficulty.ts` the difficulty ordering, which sorts each section on its own. `npm run levels` runs the generator, which solves every level with the engine's solver and rewrites `src/levels/levels.ts` and `src/levels/daily-pool.ts`. Those two files are generated, committed and never edited by hand; the same seed reproduces them byte for byte.
+- **The levels**: `scripts/levels/params.ts` holds the generator parameters (seed, how many levels, the tutorial boards and hints, and the sections: where each starts, which piece it introduces with its hint, and its bands of board sizes, tile mix and par range) and `scripts/levels/difficulty.ts` the difficulty ordering, which sorts each section on its own. `npm run levels` runs the generator, which solves every level with the engine's solver, keeps a board with stones only if taking them off changes its par and a board with wild or doubling tiles only if it cannot be won with all its wild tiles, or all its doubling tiles, taken off, and rewrites `src/levels/levels.ts` and `src/levels/daily-pool.ts`. Those two files are generated, committed and never edited by hand; the same seed reproduces them byte for byte.
 - **Presentation** (swipe thresholds, animation time, search slice sizes, star timing, vibration patterns, audio including the clear's rising notes): `src/config.ts`.
 
 ## Layout

@@ -44,7 +44,7 @@ export interface Board {
  */
 export interface Level {
   readonly rows: readonly string[];
-  /** The fewest swipes that clear the board. */
+  /** The fewest swipes that clear every number. */
   readonly par: number;
   /** One line shown under the board. */
   readonly hint?: string;
@@ -124,8 +124,11 @@ export const wallCount = (board: Board): number => board.cells.filter((cell) => 
 /** The digits of the digit and frozen tiles, added; wild and doubling tiles add nothing. */
 export const tileSum = (board: Board): number => board.cells.reduce((sum, cell) => sum + digitOf(cell), 0);
 
-/** True when no tile and no stone is left; walls stay and do not count. */
-export const isCleared = (board: Board): boolean => board.cells.every((cell) => cell === EMPTY || cell === WALL);
+/** A tile the win counts: a digit tile, or a frozen one, which must thaw and clear like any other. */
+export const isNumber = (cell: number): boolean => isDigit(cell) || isFrozen(cell);
+
+/** The win rule: true when no number is left. Stones, wild tiles, doubling tiles and walls may stay. */
+export const isCleared = (board: Board): boolean => !board.cells.some(isNumber);
 
 /** True when the cells that are not walls form one connected region. */
 export function isConnected(board: Board): boolean {

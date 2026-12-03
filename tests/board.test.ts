@@ -34,9 +34,17 @@ describe('counting a board', () => {
     expect(tileSum(mixed)).toBe(1 + 3 + 4 + 6);
   });
 
-  it('is cleared when only empty cells and walls are left', () => {
+  it('is cleared when no digit and no frozen tile is left, whatever else stays', () => {
     expect(isCleared(board('X.', '.X'))).toBe(true);
-    for (const symbol of ['3', 'c', '*', 'D', '#']) expect(isCleared(board(`${symbol}X`)), symbol).toBe(false);
+    for (const symbol of ['*', 'D', '#']) expect(isCleared(board(`${symbol}X`)), symbol).toBe(true);
+    expect(isCleared(board('#*D', 'X..'))).toBe(true);
+  });
+
+  it('is not cleared while a digit tile or a frozen tile is left', () => {
+    for (const symbol of ['1', '3', '9', 'a', 'c', 'i']) {
+      expect(isCleared(board(`${symbol}X`)), symbol).toBe(false);
+      expect(isCleared(board(`#*D${symbol}`)), symbol).toBe(false);
+    }
   });
 });
 

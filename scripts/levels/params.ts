@@ -19,12 +19,13 @@ export interface Band {
   /** Tiles of every kind on the board: digits, frozen, wild and doubling ones. */
   readonly tiles: Range;
   readonly walls?: Range;
+  /** A win leaves stones standing, so a board is kept only if taking its stones off changes its par. */
   readonly stones?: Range;
   /** How many of the digit tiles are frozen. */
   readonly frozen?: Range;
-  /** Each wild tile comes with a digit tile that has no partner but it. */
+  /** Each wild tile comes with a digit tile that has no partner but it. A board is kept only if it cannot be won with all its wild tiles taken off. */
   readonly wild?: Range;
-  /** Each doubling tile comes with a digit the board holds at half its value. */
+  /** Each doubling tile comes with a digit the board holds at half its value. A board is kept only if it cannot be won with all its doubling tiles taken off. */
   readonly doubling?: Range;
   /** Boards whose shortest solution has fewer swipes are filler, and more are a chore: both are dropped. */
   readonly par: Range;
@@ -103,7 +104,7 @@ export const PARAMS: Params = {
     },
     {
       first: 31,
-      introduces: { mechanic: 'stones', hint: 'Stones never move. Clear a pair beside one to break it.' },
+      introduces: { mechanic: 'stones', hint: 'Stones block the way. Clear a pair beside one to break it. You only need to clear the numbers.' },
       bands: [
         { count: 3, sizes: [[3, 3]], tiles: [4, 5], stones: [1, 1], par: [3, 5] },
         { count: 4, sizes: [[3, 4], [4, 3]], tiles: [5, 6], stones: [1, 2], walls: [0, 1], par: [4, 6] },

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { DOUBLER, isConnected, levelKey, parseBoard, tileCount, tileSum, WILD } from '../src/engine/board.ts';
+import { type Board, DOUBLER, EMPTY, isCleared, isConnected, levelKey, parseBoard, STONE, tileCount, tileSum, WILD } from '../src/engine/board.ts';
 import { checkStuck, solve, stepsFrom } from '../src/engine/solver.ts';
+import { applyOutcome, outcomeOf } from '../src/engine/swipe.ts';
 import { RULES } from '../src/engine/rules.ts';
 import { DAILY_POOL } from '../src/levels/daily-pool.ts';
 import { LEVELS } from '../src/levels/levels.ts';
@@ -13,7 +14,7 @@ import { mechanicsOf, plainPar } from './helpers.ts';
 const PAR_SEARCH_CAP = 20_000;
 /** The cap for the fixed finale levels, which the usual cap leaves undecided. */
 const FINALE_SEARCH_CAP = 3_000_000;
-const MIN_PAR_COVERED = { plain: 15, walls: 45, stones: 40, frozen: 20, wild: 15, doubling: 10 };
+const MIN_PAR_COVERED = { plain: 15, walls: 45, stones: 25, frozen: 20, wild: 15, doubling: 10 };
 
 const shipped = [...LEVELS.map((level, i) => ({ level, name: `level ${i + 1}` })), ...DAILY_POOL.map((level, i) => ({ level, name: `daily ${i + 1}` }))];
 
@@ -56,12 +57,42 @@ describe('the shipped levels', () => {
   }, 60_000);
 
   it('have the par a plain search finds on finale levels it cannot finish at the usual cap', () => {
-    for (const [number, par] of [[92, 8], [93, 9], [96, 10]] as const) {
+    for (const [number, par] of [[91, 9], [93, 9]] as const) {
       const level = LEVELS[number - 1];
       expect(level?.par, `level ${number}`).toBe(par);
       expect(plainPar(parseBoard(level?.rows ?? []), FINALE_SEARCH_CAP), `level ${number}`).toBe(par);
     }
   }, 60_000);
+
+  it.each(shipped)('$name is not already won, and its shortest solution wins it', ({ level }) => {
+    const board = parseBoard(level.rows);
+    expect(isCleared(board)).toBe(false);
+    const solution = solve(board);
+    expect(solution.status).toBe('solved');
+    if (solution.status !== 'solved') return;
+    const won = solution.moves.reduce((now, move) => applyOutcome(now, outcomeOf(now, move.row, move.col, move.dir)), board);
+    expect(isCleared(won)).toBe(true);
+  });
+
+  it('keep every stone, wild tile and doubling tile meaningful: the par changes without the stones, and no win is left without the wild or doubling tiles', () => {
+    const without = (board: Board, kind: number): Board => ({ ...board, cells: board.cells.map((cell) => (cell === kind ? EMPTY : cell)) });
+    const seen = { stones: 0, wild: 0, doubling: 0 };
+    for (const { level, name } of shipped) {
+      const board = parseBoard(level.rows);
+      if (board.cells.includes(STONE)) {
+        seen.stones++;
+        const bare = solve(without(board, STONE));
+        expect(bare.status, name).toBe('solved');
+        if (bare.status === 'solved') expect(bare.moves.length, `${name} without stones`).not.toBe(level.par);
+      }
+      for (const [kind, mechanic] of [[WILD, 'wild'], [DOUBLER, 'doubling']] as const) {
+        if (!board.cells.includes(kind)) continue;
+        seen[mechanic]++;
+        expect(checkStuck(without(board, kind)), `${name} without ${mechanic} tiles`).toBe('dead');
+      }
+    }
+    for (const count of Object.values(seen)) expect(count).toBeGreaterThanOrEqual(20);
+  }, 30_000);
 
   it.each(shipped)('$name leaves no board one swipe in that the stuck check cannot decide', ({ level }) => {
     for (const step of stepsFrom(parseBoard(level.rows))) expect(checkStuck(step.board)).not.toBe('unknown');
@@ -115,6 +146,10 @@ describe('the main set', () => {
     LEVELS.forEach((level, i) => {
       if (i >= PARAMS.tutorial.length && !introduced.includes(i + 1)) expect(level.hint, `level ${i + 1}`).toBeUndefined();
     });
+  });
+
+  it('tells the player on the first stone level that only the numbers need clearing', () => {
+    expect(LEVELS[firstLevelOf('stones') - 1].hint).toContain('You only need to clear the numbers.');
   });
 
   it('sorts each section by the difficulty the generator uses, so a change to it needs a regeneration', () => {

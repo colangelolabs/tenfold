@@ -95,12 +95,39 @@ describe('won and stuck', () => {
     expect(isWon(applySwipe(start, 0, 0, 'right').state)).toBe(true);
   });
 
-  it('is not won while a tile of any kind or a stone remains, and walls do not count', () => {
-    for (const symbol of ['3', 'c', '*', 'D', '#']) expect(isWon(gameOn(`${symbol}.`)), symbol).toBe(false);
+  it('is not won while a digit tile or a frozen tile remains', () => {
+    for (const symbol of ['3', 'c']) {
+      expect(isWon(gameOn(`${symbol}.`)), symbol).toBe(false);
+      expect(isWon(gameOn(`${symbol}#*D`)), symbol).toBe(false);
+    }
+  });
+
+  it('is won when only walls are left', () => {
     expect(isWon(gameOn('X.', '.X'))).toBe(true);
     const cleared = applySwipe(gameOn('46X'), 0, 0, 'right').state;
     expect(rowsOf(cleared.board)).toEqual(['..X']);
     expect(isWon(cleared)).toBe(true);
+  });
+
+  it('is won with a stone, a wild tile or a doubling tile left behind', () => {
+    for (const [rows, left] of [
+      [['46', '..', '.#'], '#'],
+      [['46', '..', '.*'], '*'],
+      [['46', '..', '.D'], 'D'],
+      [['46X#', '...*', '..D.'], '#*D'],
+    ] as const) {
+      const won = applySwipe(gameOn(...rows), 0, 0, 'right').state;
+      expect(isWon(won), left).toBe(true);
+      expect(isStuck(won), left).toBe(false);
+      for (const piece of left) expect(rowsOf(won.board).join('')).toContain(piece);
+    }
+  });
+
+  it('is not won with a frozen tile left, one that thawed included', () => {
+    const cleared = applySwipe(gameOn('46', 'a.'), 0, 0, 'right').state;
+    expect(rowsOf(cleared.board)).toEqual(['..', '1.']);
+    expect(isWon(cleared)).toBe(false);
+    expect(isStuck(cleared)).toBe(true);
   });
 
   it('is won by clearing a frozen tile once it thaws', () => {
@@ -114,23 +141,26 @@ describe('won and stuck', () => {
     expect(swipeCount(state)).toBe(3);
   });
 
-  it('is not won while a stone remains', () => {
-    const cleared = applySwipe(gameOn('46', '..', '.#'), 0, 0, 'right').state;
-    expect(isWon(cleared)).toBe(false);
-    expect(isStuck(cleared)).toBe(true);
-  });
-
-  it('reports a board that no swipes can clear', () => {
+  it('reports numbers that no swipes can clear', () => {
     expect(isStuck(gameOn('1#9'))).toBe(true);
     expect(isStuck(gameOn('5.#.5'))).toBe(true);
     expect(isStuck(gameOn('1.1'))).toBe(true);
-    expect(isStuck(gameOn('*.'))).toBe(true);
+    expect(isStuck(gameOn('D7'))).toBe(true);
     expect(isStuck(gameOn('a.1'))).toBe(true);
+    expect(isStuck(gameOn('a9'))).toBe(true);
   });
 
-  it('does not report a board that can still be cleared', () => {
+  it('does not report numbers that can still be cleared, whatever else stays', () => {
     expect(isStuck(gameOn('4.6'))).toBe(false);
     expect(isStuck(gameOn('235'))).toBe(false);
+    expect(isStuck(gameOn('46', '..', '.#'))).toBe(false);
+    expect(isStuck(gameOn('*37'))).toBe(false);
+    expect(isStuck(gameOn('D55'))).toBe(false);
+  });
+
+  it('does not report a won board, with only a wild tile or a stone on it', () => {
+    expect(isStuck(gameOn('*.'))).toBe(false);
+    expect(isStuck(gameOn('#D'))).toBe(false);
   });
 
   it('turns stuck after a swipe that ruins the board, and live again after undo', () => {
@@ -139,6 +169,16 @@ describe('won and stuck', () => {
     const ruined = applySwipe(live, 0, 0, 'right').state;
     expect(isStuck(ruined)).toBe(true);
     expect(isStuck(undo(ruined))).toBe(false);
+  });
+});
+
+describe('stars with a stone left', () => {
+  it('scores a win that leaves a stone like any other: swipes against par', () => {
+    const won = applySwipe(startLevel({ rows: ['46', '..', '.#'], par: 1 }), 0, 0, 'right').state;
+    expect(isWon(won)).toBe(true);
+    expect(swipeCount(won)).toBe(1);
+    expect(starsOf(won)).toBe(3);
+    expect(starsOf({ ...won, history: Array(4).fill(won.board) })).toBe(1);
   });
 });
 

@@ -19,7 +19,7 @@ export const swipeCount = (state: GameState): number => state.history.length;
 
 export const isWon = (state: GameState): boolean => isCleared(state.board);
 
-/** True when the board is not clear and no run of swipes can clear it. An undecided check is not stuck. */
+/** True when the board is not won and no run of swipes can win it. An undecided check is not stuck. */
 export const isStuck = (state: GameState): boolean => !isWon(state) && checkStuck(state.board) === 'dead';
 
 /** What a swipe would do, leaving the state alone. */
