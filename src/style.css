@@ -216,6 +216,8 @@ button:focus-visible,
   border-radius: 16px;
   padding: var(--pad);
   cursor: grab;
+  /* Keeps the tiles' and arrows' z-index inside the board, below the dialog. */
+  isolation: isolate;
 }
 
 .grid {
@@ -532,6 +534,7 @@ button:focus-visible,
 
 .overlay {
   position: fixed;
+  z-index: 5;
   inset: 0;
   background: rgb(8 13 28 / 0.82);
   display: flex;
