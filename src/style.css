@@ -216,6 +216,8 @@ button:focus-visible,
   border-radius: 16px;
   padding: var(--pad);
   cursor: grab;
+  /* Keeps the tiles' and arrows' z-index inside the board, below the dialog. */
+  isolation: isolate;
 }
 
 .grid {
@@ -532,6 +534,7 @@ button:focus-visible,
 
 .overlay {
   position: fixed;
+  z-index: 5;
   inset: 0;
   background: rgb(8 13 28 / 0.82);
   display: flex;
@@ -630,4 +633,27 @@ button:focus-visible,
   .final .star.earned {
     animation: none;
   }
+}
+
+.stamp {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.update-bar {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  margin-inline: auto;
+  width: fit-content;
+  z-index: 10;
+  min-height: 44px;
+  font-size: 1rem;
+  border-color: var(--accent);
+}
+
+body:has(.update-bar:not([hidden])) .screen {
+  padding-bottom: calc(max(12px, env(safe-area-inset-bottom)) + 68px);
 }

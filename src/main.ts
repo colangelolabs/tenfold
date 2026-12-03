@@ -16,6 +16,8 @@ import { BoardView } from './render.ts';
 import { resultText, shareResult } from './share.ts';
 import { dropLegacyScores, loadProgress, saveProgress } from './storage.ts';
 import { cellText, clockText, hintCostText, hintMoveText, lineUnder, outcomeText, plural, starsText, streakText } from './text.ts';
+import { checkDue, createUpdateState, stampText } from './update.ts';
+import type { UpdateAction } from './update.ts';
 
 type Mode = { readonly kind: 'level'; readonly number: number } | { readonly kind: 'daily'; readonly date: string };
 
@@ -63,6 +65,8 @@ const els = {
   share: $('share'),
   shareStatus: $('share-status'),
   stuck: $('stuck'),
+  stamp: $('stamp'),
+  update: $('update'),
 };
 
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -91,6 +95,8 @@ let clearChain = 0;
 let countdown: number | undefined;
 let busy = false;
 let dialog: HTMLElement | null = null;
+/** A page loaded with no service worker controlling it is a first install, not an update. */
+const updates = createUpdateState('serviceWorker' in navigator && navigator.serviceWorker.controller !== null);
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const stepMs = () => (reducedMotion.matches ? CONFIG.stepMs / 3 : CONFIG.stepMs);
@@ -189,6 +195,15 @@ function renderLevels(): void {
   els.levelGrid.replaceChildren(...LEVELS.map((_, index) => levelButton(index + 1)));
 }
 
+function takeUpdate(action: UpdateAction): void {
+  if (action === 'reload') {
+    location.reload();
+  } else if (action === 'prompt') {
+    els.update.hidden = false;
+    announce('New version ready. It loads when you return to the levels.');
+  }
+}
+
 function showLevels(): void {
   session = null;
   busy = false;
@@ -198,6 +213,7 @@ function showLevels(): void {
   els.stuck.hidden = true;
   view.setPreview(null);
   showScreen('levels');
+  takeUpdate(updates.levelsShown());
   renderLevels();
   (els.levelGrid.querySelector<HTMLElement>(`[data-number="${lastNumber}"]:not(:disabled)`) ?? els.daily).focus();
 }
@@ -495,10 +511,28 @@ function wireUp(): void {
 
 wireUp();
 
+els.stamp.textContent = stampText(__APP_VERSION__, __APP_COMMIT__);
+
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    takeUpdate(updates.controllerChanged(els.levels.hidden ? 'play' : 'levels'));
+  });
+  els.update.addEventListener('click', () => location.reload());
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {
-      // Offline support is optional; the game works without it.
-    });
+    navigator.serviceWorker
+      .register(`${import.meta.env.BASE_URL}sw.js`)
+      .then((registration) => {
+        let lastCheck = Date.now();
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState !== 'visible' || !checkDue(Date.now(), lastCheck, CONFIG.updateCheckMs)) return;
+          lastCheck = Date.now();
+          registration.update().catch(() => {
+            // Offline: the next return after the interval tries again.
+          });
+        });
+      })
+      .catch(() => {
+        // Offline support is optional; the game works without it.
+      });
   });
 }

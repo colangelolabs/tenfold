@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 
+const VERSION = readFileSync(fileURLToPath(new URL('./version.txt', import.meta.url)), 'utf8').trim();
+const COMMIT = process.env.GITHUB_SHA?.slice(0, 7) || 'dev';
 const PUBLIC_DIR = fileURLToPath(new URL('./public/', import.meta.url));
 
 /** Paths under `public/`, relative to it and sorted, subfolders included. */
@@ -83,6 +85,10 @@ self.addEventListener('fetch', (event) => {
 
 export default defineConfig({
   base: './',
+  define: {
+    __APP_VERSION__: JSON.stringify(VERSION),
+    __APP_COMMIT__: JSON.stringify(COMMIT),
+  },
   plugins: [serviceWorker()],
   test: {
     environment: 'node',

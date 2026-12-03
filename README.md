@@ -77,7 +77,7 @@ While Pages is off or uses another source, the Pages workflow still builds and t
 
 ## Offline and install
 
-The production build writes `sw.js`, which precaches the bundle and serves it cache-first, so the game loads without a network after the first visit. Each change to the app or its public files gets a new cache name and removes the old one. Browsers that support it offer to install the app from the manifest in `public/`; the icons are regenerated with `python3 scripts/make-icons.py`.
+The production build writes `sw.js`, which precaches the bundle and serves it cache-first, so the game loads without a network after the first visit. Each Pages build gets a new cache name, since the bundle carries its commit, and removes the old one, so docs-only and release merges update players too. A new version activates as soon as it is downloaded and the page reloads itself onto it: at once on the level select, otherwise after a "New version. Tap to update." bar is tapped or the level select is next shown. The page checks for a new version when it returns to view, at most every `updateCheckMs` (`src/config.ts`). The level select shows the version from `version.txt` and the short commit, which is `dev` outside the Pages build. Browsers that support it offer to install the app from the manifest in `public/`; the icons are regenerated with `python3 scripts/make-icons.py`.
 
 ## Contributing
 
