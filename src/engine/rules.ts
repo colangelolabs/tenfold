@@ -75,7 +75,7 @@ export const RULES = {
     damping: 0.3,
     velocityPasses: 8,
     positionPasses: 4,
-    /** A disc whose centre and rim both move slower than sleepSpeed for sleepSteps in a row sleeps: it stops, keeps no spin and meets awake discs as a wall does. A disc faster than wakeSpeed or a swelling disc coming near wakes it, and so does any merge or burst. */
+    /** A disc whose centre and rim both move slower than sleepSpeed for sleepSteps in a row sleeps: it stops, keeps no spin and meets awake discs as a wall does. A swelling disc coming near wakes it, and so does a disc whose mass times speed squared exceeds the sleeper's mass times wakeSpeed squared, so a heavy disc shoves a small one and a small one cannot stir a big one, and so does any merge or burst. */
     sleepSpeed: 4,
     sleepSteps: 24,
     wakeSpeed: 22,

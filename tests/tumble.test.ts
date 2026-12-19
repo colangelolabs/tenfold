@@ -152,6 +152,36 @@ describe('merging', () => {
   });
 });
 
+describe('a disc rolling into one that sleeps', () => {
+  /** A disc of `mover` rolling at `speed` along the floor, a hair from a sleeping disc of `sleeper` to its right. */
+  const roll = (mover: number, sleeper: number, speed: number): { start: TumbleState; moverId: number; sleeperId: number } => {
+    const rm = discRadius(mover);
+    const rs = discRadius(sleeper);
+    const x = rm + 2;
+    const gap = Math.sqrt((rm + rs) ** 2 - (rm - rs) ** 2) + 0.02;
+    const start = withDiscs([disc(1, mover, x, floorY(mover), { vx: speed, spin: speed / rm }), disc(2, sleeper, x + gap, floorY(sleeper), { calm: JAR.sleepSteps })]);
+    return { start, moverId: 1, sleeperId: 2 };
+  };
+  const find = (state: TumbleState, id: number): Disc => state.discs.find((d) => d.id === id) as Disc;
+
+  it('shoves a small one along and keeps most of its speed, as a 10 does a 1', () => {
+    const { start, moverId, sleeperId } = roll(10, 1, 14.8);
+    const state = advance(start, 5).state;
+    expect(find(state, moverId).vx).toBeGreaterThan(4);
+    expect(find(state, sleeperId).x - find(start, sleeperId).x).toBeGreaterThan(0.3);
+    expect(find(advance(start, 240).state, sleeperId).x - find(start, sleeperId).x).toBeGreaterThan(0.5);
+  });
+
+  it('does not wake a big one, which a small disc would need about 59 units a second to stir', () => {
+    const { start, sleeperId } = roll(1, 10, 30);
+    const state = advance(start, 5).state;
+    expect(find(state, sleeperId).calm).toBe(JAR.sleepSteps);
+    expect(find(state, sleeperId).x).toBe(find(start, sleeperId).x);
+    const fast = roll(1, 10, 70);
+    expect(find(stepTumble(fast.start).state, fast.sleeperId).calm).toBe(0);
+  });
+});
+
 describe('a merged disc', () => {
   const pair = (n: number, x = 40): Disc[] => [disc(1, n, x, floorY(n)), disc(2, n, x + 2 * discRadius(n), floorY(n))];
   const merged = (state: TumbleState): Disc => state.discs.find((d) => d.id >= 1000) as Disc;

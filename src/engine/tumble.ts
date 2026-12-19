@@ -175,12 +175,13 @@ interface Contact {
 
 export const discRadius = (n: number): number => T.radii[n - 1];
 /** A contact's name: the lower id times a ceiling above any id plus the higher id, or for a wall the disc's id times it minus the wall's number (1 to 3). */
-const pushKey = (low: number, high: number): number => low * 2 ** 26 + high;
+const pushKey = (low: number, high: number): number => low * 67108864 + high;
 /** How much a disc swells in one step while it grows to its number's radius. */
 const swell = (n: number): number => (n > 1 ? (T.radii[n - 1] - T.growFrom * T.radii[n - 2]) / T.growSteps : 0);
 const isGrowing = (d: Disc): boolean => d.r < discRadius(d.n);
 /** A disc's mass is its full area, whatever it has grown to so far, so a swelling disc pushes like the disc it becomes. */
-const inverseMass = (n: number): number => 1 / (discRadius(n) * discRadius(n));
+const mass = (n: number): number => discRadius(n) * discRadius(n);
+const inverseMass = (n: number): number => 1 / mass(n);
 
 /** The x a disc of number `n` can be dropped at nearest to `x`: it must fit between the walls of a jar `jarWidth` wide. */
 export function clampDropX(jarWidth: number, n: number, x: number): number {
@@ -273,13 +274,16 @@ export function tumbleStars(state: TumbleState): number {
   return left >= three ? 3 : left >= two ? 2 : 1;
 }
 
+/** The angle a disc with this id is dropped at, which the held disc is drawn with. */
+export const dropAngle = (id: number): number => (id * 2.4) % TAU - Math.PI;
+
 /** Drops the held disc at `x` (clamped to fit). Nothing happens for an `x` that is not a finite number, during the cooldown, with no discs left or after the end; a drop onto a full jar ends the run. */
 export function dropDisc(state: TumbleState, x: number): TumbleState {
   if (!canDrop(state) || !Number.isFinite(x)) return state;
   if (state.discs.length >= T.maxDiscs) return { ...state, status: 'overflow' };
   const { budget, dropWeights, jarWidth } = state.config;
   const r = discRadius(state.held);
-  const dropped: Disc = { id: state.nextId, n: state.held, x: clampDropX(jarWidth, state.held, x), y: -r, vx: 0, vy: 0, r, angle: (state.nextId * 2.4) % TAU - Math.PI, spin: 0, calm: 0, fuse: -1, fresh: true };
+  const dropped: Disc = { id: state.nextId, n: state.held, x: clampDropX(jarWidth, state.held, x), y: -r, vx: 0, vy: 0, r, angle: dropAngle(state.nextId), spin: 0, calm: 0, fuse: -1, fresh: true };
   const dealt = budget === null || state.drops + 3 < budget;
   const upcoming = dealt ? draw(state.rng, dropWeights) : { n: 0, rng: state.rng };
   return {
@@ -477,16 +481,16 @@ function solvePositions(discs: readonly Mut[], contacts: readonly Contact[], wid
   return deep;
 }
 
-/** Wakes a sleeper that a disc faster than `wakeSpeed` or one that is swelling is about to touch. */
+/** Wakes a sleeper that a swelling disc, or one with more momentum than the sleeper's mass at `wakeSpeed` (mass times speed squared), is about to touch: a heavy disc shoves a small one, a small one cannot stir a big one. */
 function wakeSleepersTouched(discs: readonly Mut[]): void {
-  const fast = T.wakeSpeed * T.wakeSpeed;
+  const slow = T.wakeSpeed * T.wakeSpeed;
   for (let i = 0; i < discs.length; i++) {
     const a = discs[i];
     for (let j = i + 1; j < discs.length; j++) {
       const b = discs[j];
       if (isAsleep(a) === isAsleep(b)) continue;
       const [sleeper, mover] = isAsleep(a) ? [a, b] : [b, a];
-      if (mover.vx * mover.vx + mover.vy * mover.vy <= fast && !isGrowing(mover)) continue;
+      if (mass(mover.n) * (mover.vx * mover.vx + mover.vy * mover.vy) <= mass(sleeper.n) * slow && !isGrowing(mover)) continue;
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const reach = a.r + b.r + SKIN;
@@ -526,7 +530,7 @@ function move(discs: Mut[], events: TumbleEvent[], width: number, before: readon
   }
   const deep = solvePositions(discs, contacts, width);
   for (const [i, d] of discs.entries()) {
-    if (!isSlow(d) || deep.has(d) || isGrowing(d) || (d.x - started[i].x) ** 2 + (d.y - started[i].y) ** 2 > SHIFT * SHIFT) d.calm = 0;
+    if (!isSlow(d) || deep.has(d) || isGrowing(d) || (d.x - started[i].x) * (d.x - started[i].x) + (d.y - started[i].y) * (d.y - started[i].y) > SHIFT * SHIFT) d.calm = 0;
     else d.calm = Math.min(T.sleepSteps, d.calm + 1);
     if (isAsleep(d)) {
       d.vx = 0;
@@ -569,7 +573,7 @@ function strayed(discs: readonly Disc[], marks: readonly RestMark[], events: rea
   const byId = new Map(marks.map((m) => [m.id, m]));
   return discs.some((d) => {
     const mark = byId.get(d.id);
-    return !mark || (d.x - mark.x) ** 2 + (d.y - mark.y) ** 2 > T.restShift * T.restShift;
+    return !mark || (d.x - mark.x) * (d.x - mark.x) + (d.y - mark.y) * (d.y - mark.y) > T.restShift * T.restShift;
   });
 }
 

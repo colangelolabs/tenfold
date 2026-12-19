@@ -5,7 +5,7 @@
  * number is always drawn upright; marks on its rim turn with the disc.
  */
 import { CONFIG } from './config.ts';
-import { clampDropX, discRadius, type TumbleEvent, type TumbleState } from './engine/tumble.ts';
+import { clampDropX, discRadius, dropAngle, type TumbleEvent, type TumbleState } from './engine/tumble.ts';
 import { RULES } from './engine/rules.ts';
 
 const JAR = RULES.tumble;
@@ -431,7 +431,7 @@ export class TumbleView {
     // The held disc, above the jar.
     if (holding) {
       const x = clampDropX(this.jarWidth, state.held, aimX);
-      this.disc(x, -FX.zoneHeight / 2, state.held, discRadius(state.held), 0, ready ? 1 : 0.4, !ready);
+      this.disc(x, -FX.zoneHeight / 2, state.held, discRadius(state.held), dropAngle(state.nextId), ready ? 1 : 0.4, !ready);
     }
   }
 }

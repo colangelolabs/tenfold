@@ -25,7 +25,7 @@ describe('the stage table', () => {
       expect([label, Number.isInteger(stage.budget) && stage.budget > 0 && stage.budget <= MAX_BUDGET]).toEqual([label, true]);
       expect([label, stage.width >= 2 * discRadius(RULES.target) && stage.width <= JAR.jarWidth]).toEqual([label, true]);
       const [two, three] = stage.stars;
-      expect([label, 0 <= two && two < three && three <= stage.budget]).toEqual([label, true]);
+      expect([label, 1 <= two && two < three && three <= stage.budget]).toEqual([label, true]);
       expect([label, Number.isInteger(stage.seed)]).toEqual([label, true]);
     }
     expect(new Set(STAGES.map((s) => s.seed)).size).toBe(STAGES.length);
