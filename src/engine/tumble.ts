@@ -1,9 +1,10 @@
 /**
  * Tumble: numbered discs drop into a jar, bounce and settle, and two equal discs
  * that touch merge into the next number. A merge can knock others together, a
- * made 10 bursts, and the run ends when the pile stays over the danger line.
- * Pure and fixed-step: a seed and the drops made at given steps always give the
- * same run. Only plain arithmetic and `Math.sqrt` feed the state.
+ * made 10 bursts, and the run ends when the pile stays over the danger line. A
+ * stage adds a goal (make a number some times) and a budget of discs. Pure and
+ * fixed-step: a seed, a config and the drops made at given steps always give
+ * the same run. Only plain arithmetic and `Math.sqrt` feed the state.
  */
 import { step as rngStep } from './rng.ts';
 import { RULES } from './rules.ts';
@@ -20,6 +21,39 @@ const TOUCH = 0.05;
 const SHIFT = 0.04;
 /** Discs still overlapping more than this after the position passes stay awake, so the next step keeps pushing them apart. */
 const TOLERANCE = 0.15;
+
+/** The number to make by merging, and how many times. */
+export interface TumbleGoal {
+  readonly n: number;
+  readonly count: number;
+}
+
+/** A disc a stage starts with: dropped into an empty jar at `x` before play, so the pile is at rest when it begins. */
+export interface StartDisc {
+  readonly n: number;
+  readonly x: number;
+}
+
+/** The jar and the drops of one run: the endless jar, or a stage's. */
+export interface TumbleConfig {
+  readonly jarWidth: number;
+  /** A disc whose top edge reaches above this height counts as in danger. */
+  readonly dangerY: number;
+  /** The weight of each number from 1; 0 keeps a number out of the drops. */
+  readonly dropWeights: readonly number[];
+  /** What wins the run; null for none. */
+  readonly goal: TumbleGoal | null;
+  /** Discs the player may drop; null for no limit. */
+  readonly budget: number | null;
+  readonly start: readonly StartDisc[];
+  /** Discs left over at a win that earn two stars and three; a win always earns one. */
+  readonly stars: readonly [number, number] | null;
+}
+
+/** The endless jar: no goal, no limit on discs. */
+export const ENDLESS: TumbleConfig = { jarWidth: T.jarWidth, dangerY: T.dangerY, dropWeights: T.dropWeights, goal: null, budget: null, start: [], stars: null };
+
+export type TumbleStatus = 'playing' | 'won' | 'overflow' | 'out-of-discs';
 
 export interface Disc {
   readonly id: number;
@@ -38,12 +72,16 @@ export interface Disc {
 }
 
 export interface TumbleState {
+  readonly config: TumbleConfig;
   readonly discs: readonly Disc[];
-  /** The number the player holds above the jar, and the one after it. */
+  /** The numbers the player holds above the jar and gets after it; 0 for a disc a stage no longer has. */
   readonly held: number;
   readonly next: number;
+  readonly later: number;
   readonly score: number;
   readonly tens: number;
+  /** Times the goal's number has been made by a merge. */
+  readonly made: number;
   /** The highest number that has been in the jar. */
   readonly highest: number;
   /** Merges in a row, each within `chainWindow` steps of the one before; 0 when none is live. */
@@ -57,18 +95,20 @@ export interface TumbleState {
   readonly drops: number;
   /** Steps until the next drop is allowed. */
   readonly cooldown: number;
+  /** The step of the last drop. */
+  readonly dropStep: number;
   /** Steps in a row that a disc has been over the danger line. */
   readonly dangerSteps: number;
   readonly nextId: number;
-  readonly over: boolean;
+  /** `won` keeps stepping so a made 10 can burst; the two losses end the stepping. */
+  readonly status: TumbleStatus;
 }
 
 export type TumbleEvent =
   | { readonly kind: 'merge'; readonly id: number; readonly n: number; readonly x: number; readonly y: number; readonly chain: number; readonly points: number }
   | { readonly kind: 'burst'; readonly x: number; readonly y: number; readonly cleared: readonly { readonly n: number; readonly x: number; readonly y: number }[]; readonly points: number }
   | { readonly kind: 'hit'; readonly speed: number; readonly x: number; readonly y: number }
-  | { readonly kind: 'danger'; readonly on: boolean }
-  | { readonly kind: 'over' };
+  | { readonly kind: 'danger'; readonly on: boolean };
 
 export interface TumbleStep {
   readonly state: TumbleState;
@@ -98,73 +138,112 @@ interface Contact {
 
 export const discRadius = (n: number): number => T.radii[n - 1];
 
-/** The x a disc of number `n` can be dropped at nearest to `x`: it must fit between the walls. */
-export function clampDropX(n: number, x: number): number {
+/** The x a disc of number `n` can be dropped at nearest to `x`: it must fit between the walls of a jar `jarWidth` wide. */
+export function clampDropX(jarWidth: number, n: number, x: number): number {
   const r = discRadius(n);
-  return Math.min(T.jarWidth - r, Math.max(r, x));
+  return Math.min(jarWidth - r, Math.max(r, x));
 }
 
 const isAsleep = (d: Disc): boolean => d.calm >= T.sleepSteps;
+/** Most steps a starting pile gets to come to rest. */
+const START_REST_LIMIT = 1200;
 
-function draw(rng: number): { readonly n: number; readonly rng: number } {
-  const weights = T.dropWeights;
+/** The number the weights give for a draw: the weights' share each number takes of the stream's next value. */
+function draw(rng: number, weights: readonly number[]): { readonly n: number; readonly rng: number } {
   const drawn = rngStep(rng);
-  let total = 0;
-  for (let i = 0; i < T.dropMax; i++) total += weights[i];
-  let pick = drawn.value * total;
-  let n = T.dropMax;
-  for (let i = 0; i < T.dropMax; i++) {
-    if (pick < weights[i]) {
-      n = i + 1;
-      break;
-    }
+  let pick = drawn.value * weights.reduce((total, w) => total + w, 0);
+  let n = 1;
+  for (let i = 0; i < weights.length; i++) {
+    if (weights[i] <= 0) continue;
+    n = i + 1;
+    if (pick < weights[i]) break;
     pick -= weights[i];
   }
   return { n, rng: drawn.state };
 }
 
-export function startTumble(seed: number): TumbleState {
-  const first = draw(seed | 0);
-  const second = draw(first.rng);
-  return {
+/** A run of `config` from `seed`: the same seed and config always deal the same discs in the same order. */
+export function startTumble(seed: number, config: TumbleConfig = ENDLESS): TumbleState {
+  const first = draw(seed | 0, config.dropWeights);
+  const second = draw(first.rng, config.dropWeights);
+  const third = draw(second.rng, config.dropWeights);
+  const dealt = (index: number, n: number): number => (config.budget === null || index < config.budget ? n : 0);
+  const fresh: TumbleState = {
+    config,
     discs: [],
-    held: first.n,
-    next: second.n,
+    held: dealt(0, first.n),
+    next: dealt(1, second.n),
+    later: dealt(2, third.n),
     score: 0,
     tens: 0,
+    made: 0,
     highest: 0,
     chain: 0,
     longestChain: 0,
     chainStep: 0,
-    rng: second.rng,
+    rng: third.rng,
     steps: 0,
     drops: 0,
     cooldown: 0,
+    dropStep: 0,
     dangerSteps: 0,
     nextId: 1,
-    over: false,
+    status: 'playing',
   };
+  return config.start.length === 0 ? fresh : withStartDiscs(fresh);
 }
 
-/** Whether a disc can be dropped now. */
-export const canDrop = (state: TumbleState): boolean => !state.over && state.cooldown === 0;
+/** Drops the config's starting discs one after another and lets the pile come to rest, so a stage opens on a calm jar. */
+function withStartDiscs(fresh: TumbleState): TumbleState {
+  let state: TumbleState = { ...fresh, config: { ...fresh.config, goal: null, budget: null, start: [] } };
+  for (const { n, x } of fresh.config.start) {
+    state = dropDisc({ ...state, held: n, cooldown: 0 }, x);
+    for (let i = 0; i < START_REST_LIMIT && !state.discs.every(isAsleep); i++) state = stepTumble(state).state;
+  }
+  return { ...fresh, discs: state.discs.map((d) => ({ ...d, fresh: false })), nextId: state.nextId };
+}
 
-/** Drops the held disc at `x` (clamped to fit). Nothing happens during the cooldown or after the end; a drop onto a full jar ends the run. */
+/** Whether a disc can be dropped now: the run is on, the cooldown is over and a stage has discs left. */
+export const canDrop = (state: TumbleState): boolean =>
+  state.status === 'playing' && state.cooldown === 0 && (state.config.budget === null || state.drops < state.config.budget);
+
+/** Discs a stage still has to drop, the held one included; null in the endless jar. */
+export const discsLeft = (state: TumbleState): number | null => (state.config.budget === null ? null : Math.max(0, state.config.budget - state.drops));
+
+/** Whether the run has ended in a loss. A won run is not lost: it keeps stepping while a made 10 burns. */
+export const isLost = (state: TumbleState): boolean => state.status === 'overflow' || state.status === 'out-of-discs';
+
+/** Whether a made 10 is still burning down to its burst. */
+export const burning = (state: TumbleState): boolean => state.discs.some((d) => d.fuse >= 0);
+
+/** The stars a won stage earns by the discs it has left over: 3 or 2 at the config's thresholds, else 1; 0 for a run not won. */
+export function tumbleStars(state: TumbleState): number {
+  if (state.status !== 'won') return 0;
+  const [two, three] = state.config.stars ?? [0, 0];
+  const left = discsLeft(state) ?? 0;
+  return left >= three ? 3 : left >= two ? 2 : 1;
+}
+
+/** Drops the held disc at `x` (clamped to fit). Nothing happens during the cooldown, with no discs left or after the end; a drop onto a full jar ends the run. */
 export function dropDisc(state: TumbleState, x: number): TumbleState {
   if (!canDrop(state)) return state;
-  if (state.discs.length >= T.maxDiscs) return { ...state, over: true };
+  if (state.discs.length >= T.maxDiscs) return { ...state, status: 'overflow' };
+  const { budget, dropWeights, jarWidth } = state.config;
   const r = discRadius(state.held);
-  const dropped: Disc = { id: state.nextId, n: state.held, x: clampDropX(state.held, x), y: -r, vx: 0, vy: 0, calm: 0, fuse: -1, fresh: true };
-  const upcoming = draw(state.rng);
+  const dropped: Disc = { id: state.nextId, n: state.held, x: clampDropX(jarWidth, state.held, x), y: -r, vx: 0, vy: 0, calm: 0, fuse: -1, fresh: true };
+  const dealt = budget === null || state.drops + 3 < budget;
+  const upcoming = dealt ? draw(state.rng, dropWeights) : { n: 0, rng: state.rng };
   return {
     ...state,
     discs: [...state.discs.map((d) => (d.fresh ? { ...d, fresh: false } : d)), dropped],
     held: state.next,
-    next: upcoming.n,
+    next: state.later,
+    later: upcoming.n,
     highest: Math.max(state.highest, state.held),
     rng: upcoming.rng,
     drops: state.drops + 1,
     cooldown: T.cooldownSteps,
+    dropStep: state.steps,
     nextId: state.nextId + 1,
   };
 }
@@ -182,7 +261,7 @@ function speculative(gap: number, vn: number, bounce: boolean): number {
 }
 
 /** The contacts of awake discs with each other, asleep neighbours and the walls. */
-function contactsOf(discs: Mut[], hits: { speed: number; x: number; y: number }): Contact[] {
+function contactsOf(discs: Mut[], hits: { speed: number; x: number; y: number }, width: number): Contact[] {
   const found: Contact[] = [];
   const noteHit = (speed: number, x: number, y: number): void => {
     if (speed > hits.speed) {
@@ -220,7 +299,7 @@ function contactsOf(discs: Mut[], hits: { speed: number; x: number; y: number })
     if (!awakeA) continue;
     const walls: readonly [number, number, number][] = [
       [-1, 0, a.x - ra],
-      [1, 0, T.jarWidth - a.x - ra],
+      [1, 0, width - a.x - ra],
       [0, 1, T.jarHeight - a.y - ra],
     ];
     for (const [nx, ny, gap] of walls) {
@@ -265,7 +344,7 @@ function solveVelocities(contacts: readonly Contact[]): void {
 }
 
 /** Pushes overlapping discs apart and keeps every disc inside the jar; returns the discs that moved or still overlap, which must not fall asleep yet. */
-function solvePositions(discs: readonly Mut[], contacts: readonly Contact[]): Set<Mut> {
+function solvePositions(discs: readonly Mut[], contacts: readonly Contact[], width: number): Set<Mut> {
   const shifted = new Set<Mut>();
   for (let pass = 0; pass < T.positionPasses; pass++) {
     for (const { a, b, reach, ia, w } of contacts) {
@@ -289,7 +368,7 @@ function solvePositions(discs: readonly Mut[], contacts: readonly Contact[]): Se
     for (const d of discs) {
       const r = discRadius(d.n);
       if (d.x < r) d.x = r;
-      else if (d.x > T.jarWidth - r) d.x = T.jarWidth - r;
+      else if (d.x > width - r) d.x = width - r;
       if (d.y > T.jarHeight - r) d.y = T.jarHeight - r;
     }
   }
@@ -303,7 +382,7 @@ function solvePositions(discs: readonly Mut[], contacts: readonly Contact[]): Se
 }
 
 /** Gravity, contacts, movement and sleep for one step; reports the hardest hit. */
-function move(discs: Mut[], events: TumbleEvent[]): void {
+function move(discs: Mut[], events: TumbleEvent[], width: number): void {
   const keep = 1 - T.damping * DT;
   for (const d of discs) {
     if (isAsleep(d)) continue;
@@ -317,7 +396,7 @@ function move(discs: Mut[], events: TumbleEvent[]): void {
     }
   }
   const hits = { speed: 0, x: 0, y: 0 };
-  const contacts = contactsOf(discs, hits);
+  const contacts = contactsOf(discs, hits, width);
   solveVelocities(contacts);
   if (hits.speed > 0) events.push({ kind: 'hit', speed: hits.speed, x: hits.x, y: hits.y });
   const fast = T.wakeSpeed * T.wakeSpeed;
@@ -330,7 +409,7 @@ function move(discs: Mut[], events: TumbleEvent[]): void {
     d.x += d.vx * DT;
     d.y += d.vy * DT;
   }
-  const shifted = solvePositions(discs, contacts);
+  const shifted = solvePositions(discs, contacts, width);
   const slow = T.sleepSpeed * T.sleepSpeed;
   for (const d of discs) {
     if (d.vx * d.vx + d.vy * d.vy > slow || shifted.has(d)) d.calm = 0;
@@ -368,19 +447,20 @@ function shove(discs: readonly Mut[], x: number, y: number, from: number, range:
   }
 }
 
-/** Advances the world by one fixed step. */
+/** Advances the world by one fixed step. A lost run no longer moves; a won one goes on so a made 10 can burst. */
 export function stepTumble(state: TumbleState): TumbleStep {
-  if (state.over) return { state, events: [] };
+  if (isLost(state)) return { state, events: [] };
+  const { config } = state;
   const events: TumbleEvent[] = [];
   const steps = state.steps + 1;
   const resting = state.discs.every((d) => isAsleep(d) && d.fuse < 0);
   let discs: Mut[] = resting ? (state.discs as Mut[]) : state.discs.map((d) => ({ ...d }));
-  let { score, tens, highest, chain, longestChain, chainStep, nextId } = state;
+  let { score, tens, made, highest, chain, longestChain, chainStep, nextId } = state;
   if (chain > 0 && steps - chainStep > T.chainWindow) chain = 0;
   const quiet = resting || discs.every(isAsleep);
 
   if (!quiet) {
-    move(discs, events);
+    move(discs, events, config.jarWidth);
 
     // Merges: the first same-numbered touching pair of each disc, a disc at most once a step.
     const into = new Array<number>(discs.length).fill(-1);
@@ -416,6 +496,7 @@ export function stepTumble(state: TumbleState): TumbleStep {
         const ma = discRadius(a.n) * discRadius(a.n);
         const mb = discRadius(b.n) * discRadius(b.n);
         const n = a.n + 1;
+        if (n === config.goal?.n) made += 1;
         chain = chain > 0 ? chain + 1 : 1;
         chainStep = steps;
         longestChain = Math.max(longestChain, chain);
@@ -423,10 +504,10 @@ export function stepTumble(state: TumbleState): TumbleStep {
         score += points;
         highest = Math.max(highest, n);
         const r = discRadius(n);
-        const made: Mut = {
+        const joined: Mut = {
           id: nextId++,
           n,
-          x: Math.min(T.jarWidth - r, Math.max(r, (a.x + b.x) / 2)),
+          x: Math.min(config.jarWidth - r, Math.max(r, (a.x + b.x) / 2)),
           y: Math.min(T.jarHeight - r, (a.y + b.y) / 2),
           vx: (a.vx * ma + b.vx * mb) / (ma + mb),
           vy: (a.vy * ma + b.vy * mb) / (ma + mb),
@@ -434,9 +515,9 @@ export function stepTumble(state: TumbleState): TumbleStep {
           fuse: n === TOP ? T.fuseSteps : -1,
           fresh: a.fresh || b.fresh,
         };
-        merged.push(made);
-        events.push({ kind: 'merge', id: made.id, n, x: made.x, y: made.y, chain, points });
-        shove(discs, made.x, made.y, discRadius(n), T.mergePushRange, T.mergePush);
+        merged.push(joined);
+        events.push({ kind: 'merge', id: joined.id, n, x: joined.x, y: joined.y, chain, points });
+        shove(discs, joined.x, joined.y, discRadius(n), T.mergePushRange, T.mergePush);
       }
       discs = merged;
     }
@@ -464,11 +545,18 @@ export function stepTumble(state: TumbleState): TumbleStep {
     }
   }
 
-  const inDanger = discs.some((d) => !d.fresh && d.y - discRadius(d.n) < T.dangerY);
+  let status = state.status;
+  if (status === 'playing' && config.goal && made >= config.goal.count) status = 'won';
+
+  // A won run cannot overflow. A stage with no discs left is lost once the pile is at rest with nothing burning, unless it rests over the line, which overflows.
+  // A pile that never quite sleeps counts as at rest when nothing has dropped or merged for `restSteps`.
+  const inDanger = status === 'playing' && discs.some((d) => !d.fresh && d.y - discRadius(d.n) < config.dangerY);
   const dangerSteps = inDanger ? state.dangerSteps + 1 : 0;
   if (inDanger !== state.dangerSteps > 0) events.push({ kind: 'danger', on: inDanger });
-  const over = dangerSteps > T.graceSteps;
-  if (over) events.push({ kind: 'over' });
+  if (status === 'playing' && dangerSteps > T.graceSteps) status = 'overflow';
+  else if (status === 'playing' && discsLeft(state) === 0 && dangerSteps === 0 && discs.every((d) => d.fuse < 0) && (discs.every(isAsleep) || steps - Math.max(state.dropStep, chainStep) > T.restSteps)) {
+    status = 'out-of-discs';
+  }
 
   return {
     state: {
@@ -476,6 +564,7 @@ export function stepTumble(state: TumbleState): TumbleStep {
       discs,
       score,
       tens,
+      made,
       highest,
       chain,
       longestChain,
@@ -484,17 +573,17 @@ export function stepTumble(state: TumbleState): TumbleStep {
       steps,
       cooldown: Math.max(0, state.cooldown - 1),
       dangerSteps,
-      over,
+      status,
     },
     events,
   };
 }
 
-/** Advances `count` steps, stopping early when the run ends; returns every event in order. */
+/** Advances `count` steps, stopping early when the run is lost; returns every event in order. */
 export function advance(state: TumbleState, count: number): TumbleStep {
   const events: TumbleEvent[] = [];
   let current = state;
-  for (let i = 0; i < count && !current.over; i++) {
+  for (let i = 0; i < count && !isLost(current); i++) {
     const result = stepTumble(current);
     current = result.state;
     events.push(...result.events);

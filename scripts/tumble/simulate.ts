@@ -1,83 +1,75 @@
 /**
  * Prints how far a random and a simple player get in Tumble, to tune the
- * `tumble` block of `src/engine/rules.ts`. Run it with `npm run tumble:sim [runs]`
- * (default 16 runs per player, at most 5000); seeds are fixed, so a rerun prints
- * the same table. A development script: never imported by `src/`.
+ * stages in `src/engine/tumble-stages.ts` and the `tumble` block of
+ * `src/engine/rules.ts`. Run it with `npm run tumble:sim [runs]`: runs is the
+ * number of attempts per stage for each player (an integer from 1 to
+ * `MAX_RUNS`, default `DEFAULT_RUNS`; anything else exits 1). A stage's seed is
+ * fixed, so the attempts differ only in the player's own seeded aim, and a rerun
+ * prints the same tables. A development script: never imported by `src/`.
  */
-import { argv } from 'node:process';
-import { createRng, type Rng } from '../../src/engine/rng.ts';
-import { RULES } from '../../src/engine/rules.ts';
-import { canDrop, clampDropX, discRadius, dropDisc, stepTumble, startTumble, topSpeed, type TumbleState } from '../../src/engine/tumble.ts';
+import { argv, exit } from 'node:process';
+import { STAGES, stageConfig } from '../../src/engine/tumble-stages.ts';
+import { startTumble, type TumbleState } from '../../src/engine/tumble.ts';
+import { type Dropper, play, random, simple } from './players.ts';
 
-const JAR = RULES.tumble;
-const FIRST_SEED = 3000;
-const MAX_RUNS = 5000;
-/** A run that lasts this many drops is counted as it stands. */
-const MAX_DROPS = 300;
-/** Most steps spent waiting for the pile to calm after a drop. */
-const MAX_WAIT = 900;
-const STILL_SPEED = 3;
-const SAMPLES = 40;
+const DEFAULT_RUNS = 24;
+const MAX_RUNS = 1000;
+/** The endless table plays at most this many runs per player: its runs are long. */
+const ENDLESS_RUNS = 8;
+const ENDLESS_FIRST_SEED = 3000;
+/** An endless run that lasts this many drops is counted as it stands. */
+const ENDLESS_DROPS = 300;
+/** How far, in jar units, the simple player's aim strays on a stage. */
+const AIM_JITTER = 3;
 
-type Dropper = (state: TumbleState, rng: Rng) => number;
-
-/** Anywhere across the jar. */
-const random: Dropper = (_state, rng) => rng.next() * JAR.jarWidth;
-
-/** The height of the pile's surface at x (the jar's floor where nothing is). */
-function surface(state: TumbleState, x: number): number {
-  let top: number = JAR.jarHeight;
-  for (const d of state.discs) {
-    const dx = Math.abs(x - d.x);
-    const r = discRadius(d.n);
-    if (dx < r) top = Math.min(top, d.y - Math.sqrt(r * r - dx * dx));
-  }
-  return top;
+const text = argv[2] ?? String(DEFAULT_RUNS);
+const runs = /^[1-9]\d*$/.test(text) ? Number(text) : 0;
+if (runs < 1 || runs > MAX_RUNS) {
+  console.error(`runs must be an integer from 1 to ${MAX_RUNS}`);
+  exit(1);
 }
 
-/** Onto the highest disc of the held number that has nothing over it if there is one, else into the lowest spot. */
-const simple: Dropper = (state) => {
-  const same = state.discs.filter((d) => d.n === state.held && d.n < RULES.target && surface(state, d.x) >= d.y - discRadius(d.n) - 1.5);
-  if (same.length > 0) return same.reduce((best, d) => (d.y < best.y ? d : best)).x;
-  let bestX = JAR.jarWidth / 2;
-  let lowest = -1;
-  for (let i = 0; i < SAMPLES; i++) {
-    const x = clampDropX(state.held, ((i + 0.5) / SAMPLES) * JAR.jarWidth);
-    const level = surface(state, x);
-    if (level > lowest) {
-      lowest = level;
-      bestX = x;
-    }
-  }
-  return bestX;
-};
+const percent = (hits: number, of: number): string => `${Math.round((hits / of) * 100)}%`.padStart(4);
+const median = (values: readonly number[]): number | undefined => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+const quarter = (values: readonly number[]): number | undefined => [...values].sort((a, b) => a - b)[Math.min(values.length - 1, Math.floor(values.length * 0.75))];
+const cell = (value: number | undefined): string => (value === undefined ? '-' : String(value)).padStart(4);
 
-function play(dropper: Dropper, seed: number): TumbleState {
-  const rng = createRng(seed ^ 0x5bd1e995);
-  let state = startTumble(seed);
-  while (!state.over && state.drops < MAX_DROPS) {
-    state = dropDisc(state, dropper(state, rng));
-    for (let waited = 0; !state.over && (!canDrop(state) || (topSpeed(state) > STILL_SPEED && waited < MAX_WAIT)); waited++) state = stepTumble(state).state;
+const players: readonly (readonly [string, Dropper])[] = [
+  ['random', random],
+  ['simple', simple(AIM_JITTER)],
+];
+
+console.log(`attempts per stage and player: ${runs}`);
+console.log('stage goal       discs | random: won used  over   out | simple: won used  over   out | simple discs left: median best quarter');
+for (const stage of STAGES) {
+  const cells: string[] = [];
+  let left: number[] = [];
+  for (const [name, dropper] of players) {
+    const ends = Array.from({ length: runs }, (_, k) => play(startTumble(stage.seed, stageConfig(stage)), dropper, stage.number * 1009 + k * 7919).state);
+    const won = ends.filter((s) => s.status === 'won');
+    cells.push(
+      `${percent(won.length, runs)} ${cell(median(won.map((s) => s.drops)))} ${percent(ends.filter((s) => s.status === 'overflow').length, runs)} ${percent(ends.filter((s) => s.status === 'out-of-discs').length, runs)}`,
+    );
+    if (name === 'simple') left = won.map((s) => stage.budget - s.drops);
   }
-  return state;
+  const goal = `make ${stage.goal.n}${stage.goal.count > 1 ? ` x${stage.goal.count}` : ''}`;
+  console.log(`${String(stage.number).padStart(5)} ${goal.padEnd(10)} ${String(stage.budget).padStart(5)} |       ${cells[0]} |       ${cells[1]} |                  ${cell(median(left))} ${cell(quarter(left))}`);
 }
 
-const runs = Number(argv[2] ?? 16);
-if (!Number.isInteger(runs) || runs < 1 || runs > MAX_RUNS) throw new Error(`runs must be an integer from 1 to ${MAX_RUNS}`);
-
-const share = (hits: number): string => `${Math.round((hits / runs) * 100)}%`.padStart(4);
-console.log(`runs per player: ${runs}`);
+const endlessRuns = Math.min(runs, ENDLESS_RUNS);
+console.log(`\nendless jar, ${endlessRuns} runs per player`);
 console.log('player  |  made 5   6   7   8   9  10 | two 10s | chain>=3 | drops  longest chain  tens  score');
-for (const [name, dropper] of [['random', random], ['simple', simple]] as const) {
-  const ends = Array.from({ length: runs }, (_, i) => play(dropper, FIRST_SEED + i));
-  const made = [5, 6, 7, 8, 9, 10].map((n) => share(ends.filter((s) => s.highest >= n).length));
-  const sum = (pick: (s: TumbleState) => number): number => ends.reduce((total, s) => total + pick(s), 0) / runs;
-  const cells = [
-    name.padEnd(7),
-    `|  ${made.join(' ')} |`,
-    `${share(ends.filter((s) => s.tens >= 2).length)}    |`,
-    `${share(ends.filter((s) => s.longestChain >= 3).length)}     |`,
-    `${sum((s) => s.drops).toFixed(0).padStart(5)}  ${sum((s) => s.longestChain).toFixed(1).padStart(13)}  ${sum((s) => s.tens).toFixed(1).padStart(4)}  ${sum((s) => s.score).toFixed(0).padStart(5)}`,
-  ];
-  console.log(cells.join(' '));
+for (const [name, dropper] of [['random', random], ['simple', simple()]] as const) {
+  const ends: TumbleState[] = Array.from({ length: endlessRuns }, (_, i) => play(startTumble(ENDLESS_FIRST_SEED + i), dropper, ENDLESS_FIRST_SEED + i, ENDLESS_DROPS).state);
+  const made = [5, 6, 7, 8, 9, 10].map((n) => percent(ends.filter((s) => s.highest >= n).length, endlessRuns));
+  const sum = (pick: (s: TumbleState) => number): number => ends.reduce((total, s) => total + pick(s), 0) / endlessRuns;
+  console.log(
+    [
+      name.padEnd(7),
+      `|  ${made.join(' ')} |`,
+      `${percent(ends.filter((s) => s.tens >= 2).length, endlessRuns)}    |`,
+      `${percent(ends.filter((s) => s.longestChain >= 3).length, endlessRuns)}     |`,
+      `${sum((s) => s.drops).toFixed(0).padStart(5)}  ${sum((s) => s.longestChain).toFixed(1).padStart(13)}  ${sum((s) => s.tens).toFixed(1).padStart(4)}  ${sum((s) => s.score).toFixed(0).padStart(5)}`,
+    ].join(' '),
+  );
 }

@@ -20,8 +20,17 @@ export const CONFIG = {
   tumble: {
     /** Most engine steps one frame runs, so a stalled tab does not spiral. */
     maxStepsPerFrame: 8,
-    /** Wait between the run ending and its dialog, so the overflow is seen. */
+    /** Wait between a run being lost and its dialog, so the overflow is seen. */
     overDelayMs: 900,
+    /** Wait between a stage being won and its dialog, counted from when no made 10 is left burning, and the most it waits in all. */
+    winDelayMs: 700,
+    winMaxMs: 4000,
+    /** How far, in jar units, one press of an arrow key moves the held disc. */
+    aimStep: 3,
+    /** The discs-left counts a stage says aloud as the player reaches them. */
+    leftSpoken: [10, 5, 3],
+    /** Spoken results of one drop within this time are said together. */
+    speakDelayMs: 450,
     /** Room above the jar for the held disc, in jar units. */
     zoneHeight: 30,
     popMs: 320,

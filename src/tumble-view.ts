@@ -4,7 +4,7 @@
  * state it is given and `Math.random` here only scatters sparks.
  */
 import { CONFIG } from './config.ts';
-import { discRadius, type TumbleEvent, type TumbleState } from './engine/tumble.ts';
+import { clampDropX, discRadius, type TumbleEvent, type TumbleState } from './engine/tumble.ts';
 import { RULES } from './engine/rules.ts';
 
 const JAR = RULES.tumble;
@@ -44,6 +44,7 @@ export class TumbleView {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly reduced: () => boolean;
+  private jarWidth: number = JAR.jarWidth;
   private width = 1;
   private height = 1;
   private ratio = 1;
@@ -86,13 +87,15 @@ export class TumbleView {
     this.canvas.height = Math.round(box.height * this.ratio);
     const pad = 12;
     const rows = JAR.jarHeight + FX.zoneHeight;
-    this.scale = Math.min((box.width - 2 * pad) / JAR.jarWidth, (box.height - 2 * pad) / rows);
-    this.left = (box.width - JAR.jarWidth * this.scale) / 2;
+    this.scale = Math.min((box.width - 2 * pad) / this.jarWidth, (box.height - 2 * pad) / rows);
+    this.left = (box.width - this.jarWidth * this.scale) / 2;
     this.top = (box.height - rows * this.scale) / 2 + FX.zoneHeight * this.scale;
   }
 
-  /** Forgets every effect, for a new run. */
-  reset(): void {
+  /** Forgets every effect and sizes the jar to the run's, for a new run. */
+  reset(jarWidth: number): void {
+    this.jarWidth = jarWidth;
+    this.resize();
     this.sparks = [];
     this.floats = [];
     this.rings = [];
@@ -185,7 +188,7 @@ export class TumbleView {
     }
 
     const jarLeft = this.px(0);
-    const jarRight = this.px(JAR.jarWidth);
+    const jarRight = this.px(this.jarWidth);
     const jarTop = this.py(0);
     const jarBottom = this.py(JAR.jarHeight);
     const danger = state.dangerSteps > 0;
@@ -193,7 +196,7 @@ export class TumbleView {
     ctx.fillRect(jarLeft, jarTop, jarRight - jarLeft, jarBottom - jarTop);
 
     // The danger line: still when calm, pulsing faster as the grace runs out.
-    const lineY = this.py(JAR.dangerY);
+    const lineY = this.py(state.config.dangerY);
     const hurry = danger ? state.dangerSteps / JAR.graceSteps : 0;
     const pulse = danger ? 0.55 + 0.45 * Math.sin((now / 1000) * (10 + 22 * hurry)) : 0;
     ctx.save();
@@ -215,9 +218,10 @@ export class TumbleView {
     }
 
     // The aim: a faint line down to where the held disc would land.
-    if (state.held > 0 && !state.over) {
+    const holding = state.held > 0 && state.status === 'playing';
+    if (holding) {
       const r = discRadius(state.held);
-      const x = Math.min(JAR.jarWidth - r, Math.max(r, aimX));
+      const x = clampDropX(this.jarWidth, state.held, aimX);
       let landY = JAR.jarHeight - r;
       for (const d of state.discs) {
         const reach = r + discRadius(d.n);
@@ -376,9 +380,8 @@ export class TumbleView {
     }
 
     // The held disc, above the jar.
-    if (state.held > 0 && !state.over) {
-      const r = discRadius(state.held);
-      const x = Math.min(JAR.jarWidth - r, Math.max(r, aimX));
+    if (holding) {
+      const x = clampDropX(this.jarWidth, state.held, aimX);
       this.disc(x, -FX.zoneHeight / 2, state.held, 1, ready ? 1 : 0.4, !ready);
     }
   }

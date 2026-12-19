@@ -52,7 +52,7 @@ export const RULES = {
   tumble: {
     jarWidth: 100,
     jarHeight: 150,
-    /** A disc reaching above this height (its top edge) counts as in danger. */
+    /** A disc reaching above this height (its top edge) counts as in danger, in the endless jar and in a stage. */
     dangerY: 30,
     /** The fixed time one engine step advances. */
     stepSeconds: 1 / 120,
@@ -90,9 +90,12 @@ export const RULES = {
     blastPushRange: 30,
     burstScore: 1000,
     burstDiscScore: 50,
-    /** Drops are numbers 1 to dropMax, weighted by dropWeights. */
-    dropMax: 6,
+    /** The endless jar drops the numbers 1 to dropWeights.length, each as often as its weight says; a stage sets its own in `src/engine/tumble-stages.ts`. */
     dropWeights: [6, 5, 4, 3, 2, 1],
+    /** After a stage's last disc, a pile still awake this many steps after the last drop or merge counts as at rest. */
+    restSteps: 1200,
+    /** Stages not yet won that are open to play at once. */
+    openStages: 1,
     /** Steps after a drop before the next. */
     cooldownSteps: 36,
     /** Steps a disc may stay over the danger line before the run ends. */

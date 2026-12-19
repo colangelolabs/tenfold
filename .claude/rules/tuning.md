@@ -22,6 +22,13 @@ touching input or rendering.
   sizes, tile mixes and par ranges. Each section is sorted by difficulty on its
   own, so the score falls at the first level of every section, which starts again
   from small boards.
+- **Tumble's physics and rules** (jar size, danger line, gravity, merge, burst, scoring, the endless
+  drops, `openStages`, `restSteps`) live in the `tumble` block of `src/engine/rules.ts`. **Its stages**
+  (goal, discs, jar width, starting discs, drop numbers and weights, seed, star thresholds) are one
+  table in `src/engine/tumble-stages.ts`, so a later round retunes the ladder without touching the
+  physics, input or rendering. After changing either, run `npm run tumble:sim` and set each stage's
+  budget and star thresholds from its numbers (two stars at the simple player's median discs left,
+  three at its best quarter).
 - **Presentation tuning** (swipe thresholds, animation time, search slice
   sizes, star timing, how long the Flow round notice stays, vibration patterns,
   audio) lives in `src/config.ts`.

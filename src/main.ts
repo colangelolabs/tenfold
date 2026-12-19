@@ -3,23 +3,53 @@ import { isMuted, playClear, playMove, playThud, playWin, toggleMuted, unlockAud
 import { CONFIG } from './config.ts';
 import { type Board, cellAt, type Dir, EMPTY, type Level, levelKey, type Pos, stoneCount, tileCount, wallCount } from './engine/board.ts';
 import { dailyIndex, dailyStreak, msUntilNextDaily, utcDate } from './engine/daily.ts';
-import type { TumbleEvent } from './engine/tumble.ts';
+import { type Stage, STAGES, stageConfig } from './engine/tumble-stages.ts';
+import { advance, burning, canDrop, clampDropX, discsLeft, dropDisc, startTumble, tumbleStars, type TumbleEvent, type TumbleState } from './engine/tumble.ts';
 import { applyFlowSwipe, type FlowState, flowGoal, roundToRecord, startFlow } from './engine/flow.ts';
 import { applySwipe, type GameState, isWon, markHinted, restart, starsFor, starsOf, startLevel, swipeCount, undo } from './engine/game.ts';
 import { RULES } from './engine/rules.ts';
-import { advance, canDrop, clampDropX, dropDisc, startTumble, type TumbleState } from './engine/tumble.ts';
 import { solve, startSolve, startStuckSearch } from './engine/solver.ts';
 import { applyOutcome, type Outcome, outcomeOf } from './engine/swipe.ts';
 import { buzz } from './haptics.ts';
 import { attachInput, type Command } from './input.ts';
 import { DAILY_POOL } from './levels/daily-pool.ts';
 import { LEVELS } from './levels/levels.ts';
-import { levelState, nextLevel, recordDaily, recordFlow, recordSolve } from './progress.ts';
+import { levelState, nextLevel, nextStage, recordDaily, recordEndless, recordFlow, recordSolve, recordStage, stageState, tumbleStarCount } from './progress.ts';
 import { BoardView } from './render.ts';
 import { TumbleView } from './tumble-view.ts';
 import { resultText, shareResult } from './share.ts';
 import { dropLegacyScores, loadProgress, saveProgress } from './storage.ts';
-import { cellText, clockText, dropText, flowTotalsText, hintCostText, hintMoveText, lineUnder, outcomeText, plural, roundNoticeText, starsText, streakText, TUMBLE_RULES, tumbleTotalsText } from './text.ts';
+import {
+  burstText,
+  cellText,
+  clockText,
+  dangerText,
+  discsLeftText,
+  dropText,
+  flowTotalsText,
+  hintCostText,
+  hintMoveText,
+  holdText,
+  jarLabelText,
+  lineUnder,
+  lostTitleText,
+  mergeText,
+  outcomeText,
+  plural,
+  roundNoticeText,
+  STAGE_RULES,
+  stageGoalText,
+  stageLabel,
+  stageLeftOverText,
+  stageMadeText,
+  stageOpenText,
+  starsText,
+  streakText,
+  TUMBLE_RULES,
+  tumbleButtonLabel,
+  tumbleStarsText,
+  tumbleTotalsText,
+} from './text.ts';
 import { checkDue, createUpdateState, stampText } from './update.ts';
 import type { UpdateAction } from './update.ts';
 
@@ -48,7 +78,11 @@ const els = {
   dailyNext: $('daily-next'),
   flow: $('flow'),
   tumble: $('tumble'),
+  stages: $('stages'),
+  stageGrid: $('stage-grid'),
+  endless: $('endless'),
   game: $('game'),
+  back: $('back'),
   board: $('board'),
   grid: $('grid'),
   title: $('game-title'),
@@ -61,6 +95,11 @@ const els = {
   flowTens: $('flow-tens'),
   flowBest: $('flow-best'),
   flowNotice: $('flow-notice'),
+  stageGoal: $('stage-goal'),
+  stageStats: $('stage-stats'),
+  stageLeft: $('stage-left'),
+  stageChipNext: $('stage-chip-next'),
+  stageChipLater: $('stage-chip-later'),
   tumbleStats: $('tumble-stats'),
   tumbleScore: $('tumble-score'),
   tumbleBest: $('tumble-best'),
@@ -74,6 +113,16 @@ const els = {
   tumbleOverSummary: $('tumble-over-summary'),
   tumbleOverBest: $('tumble-over-best'),
   tumbleAgain: $('tumble-again'),
+  stageWon: $('stage-won'),
+  stageWonTitle: $('stage-won-title'),
+  stageWonStars: $('stage-won-stars'),
+  stageWonLeft: $('stage-won-left'),
+  stageNext: $('stage-next'),
+  stageReplay: $('stage-replay'),
+  stageLost: $('stage-lost'),
+  stageLostTitle: $('stage-lost-title'),
+  stageLostMade: $('stage-lost-made'),
+  stageRetry: $('stage-retry'),
   hint: $('hint'),
   note: $('note'),
   showHint: $('show-hint'),
@@ -126,8 +175,20 @@ let flow: FlowState | null = null;
 let flowStartBest = 0;
 /** The Tumble run in play; at most one of `session`, `flow` and `tumble` is set. */
 let tumble: TumbleState | null = null;
-/** Highest Tumble score this page has seen; scores are not saved. */
-let tumbleBest = 0;
+/** The stage the Tumble run plays; null in the endless jar. */
+let tumbleStage: Stage | null = null;
+/** The stage last opened, which the stage grid focuses on return. */
+let lastStage = 1;
+/** The best endless score saved when the run began. */
+let endlessStartBest = 0;
+/** Frame times of the run's end: when it was first seen, when its dialog is due, and whether it has shown. */
+let endSeen = 0;
+let endDue = 0;
+let endShown = false;
+/** Goal progress already spoken, and what is waiting to be spoken after a drop's results settle. */
+let spokenMade = 0;
+const speech = new Map<string, string>();
+let speechTimer: number | undefined;
 /** Where the held disc hangs, in jar units, and the release waiting for the cooldown, if any. */
 let aimX = RULES.tumble.jarWidth / 2;
 let queuedDrop: number | null = null;
@@ -173,10 +234,11 @@ function announce(text: string): void {
   els.live.textContent = text;
 }
 
-function showScreen(name: 'levels' | 'game'): void {
+function showScreen(name: 'levels' | 'stages' | 'game'): void {
   els.levels.hidden = name !== 'levels';
+  els.stages.hidden = name !== 'stages';
   els.game.hidden = name !== 'game';
-  if (name === 'game') clearInterval(countdown);
+  if (name !== 'levels') clearInterval(countdown);
 }
 
 function openDialog(element: HTMLElement, focus: HTMLElement): void {
@@ -191,6 +253,8 @@ function closeDialogs(): void {
   els.win.hidden = true;
   els.lost.hidden = true;
   els.tumbleOver.hidden = true;
+  els.stageWon.hidden = true;
+  els.stageLost.hidden = true;
   els.game.inert = false;
 }
 
@@ -261,13 +325,45 @@ function renderFlow(): void {
 }
 
 function renderTumble(): void {
+  const won = tumbleStarCount(progress, STAGES.length);
+  const total = 3 * STAGES.length;
   const title = document.createElement('span');
   title.textContent = 'Tumble';
+  const stars = document.createElement('span');
+  stars.className = 'streak';
+  stars.textContent = won > 0 ? tumbleStarsText(won, total) : '';
+  els.tumble.replaceChildren(title, stars);
+  els.tumble.setAttribute('aria-label', tumbleButtonLabel(won, total));
+}
+
+function stageButton(stage: Stage): HTMLButtonElement {
+  const state = stageState(progress, stage.number);
+  const stars = progress.tumbleStars[stage.number];
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'level';
+  button.disabled = state === 'locked';
+  button.dataset.number = String(stage.number);
+  button.dataset.state = state;
+  const mark = document.createElement('span');
+  mark.className = 'stars';
+  mark.textContent = state === 'locked' ? '' : starsLabel(stars);
+  button.append(String(stage.number), mark);
+  button.setAttribute('aria-label', stageLabel(stage.number, state, stars));
+  button.addEventListener('click', () => beginTumble(stage));
+  return button;
+}
+
+/** Tumble's stage grid and the Endless button with its saved best score. */
+function renderStages(): void {
+  els.stageGrid.replaceChildren(...STAGES.map(stageButton));
+  const title = document.createElement('span');
+  title.textContent = 'Endless';
   const best = document.createElement('span');
   best.className = 'streak';
-  best.textContent = tumbleBest > 0 ? `Best ${tumbleBest}` : '';
-  els.tumble.replaceChildren(title, best);
-  els.tumble.setAttribute('aria-label', tumbleBest > 0 ? `Tumble, best score ${tumbleBest}` : 'Tumble');
+  best.textContent = progress.tumbleBest > 0 ? `Best ${progress.tumbleBest}` : '';
+  els.endless.replaceChildren(title, best);
+  els.endless.setAttribute('aria-label', progress.tumbleBest > 0 ? `Endless, best score ${progress.tumbleBest}` : 'Endless');
 }
 
 function renderLevels(): void {
@@ -284,6 +380,20 @@ function takeUpdate(action: UpdateAction): void {
     els.update.hidden = false;
     announce('New version ready. It loads when you return to the levels.');
   }
+}
+
+function showStages(): void {
+  session = null;
+  flow = null;
+  stopTumble();
+  clearTimeout(noticeTimer);
+  busy = false;
+  epoch++;
+  closeDialogs();
+  showScreen('stages');
+  takeUpdate(updates.levelsShown());
+  renderStages();
+  (els.stageGrid.querySelector<HTMLElement>(`[data-number="${lastStage}"]:not(:disabled)`) ?? els.stageGrid.querySelector<HTMLElement>(':not(:disabled)') ?? els.endless).focus();
 }
 
 function showLevels(): void {
@@ -339,7 +449,10 @@ function redraw(current: Session, message: string): void {
 /** Shows the game screen's parts for a level or for Flow. */
 function setFlowScreen(on: boolean): void {
   clearTimeout(noticeTimer);
+  els.back.textContent = 'Levels';
   els.board.hidden = false;
+  els.stageGoal.hidden = true;
+  els.stageStats.hidden = true;
   els.tumbleStats.hidden = true;
   els.jar.hidden = true;
   els.tumbleRules.hidden = true;
@@ -480,61 +593,106 @@ async function handleFlowSwipe(row: number, col: number, dir: Dir): Promise<void
   }
 }
 
-/** Draws the Tumble HUD from the run. */
-function renderTumbleHud(state: TumbleState): void {
-  els.tumbleScore.textContent = String(state.score);
-  els.tumbleBest.textContent = Math.max(tumbleBest, state.score) > 0 ? String(Math.max(tumbleBest, state.score)) : '-';
-  els.tumbleTens.textContent = String(state.tens);
-  els.tumbleNext.textContent = String(state.next);
-  els.tumbleNext.style.setProperty('--hue', String((state.next * 47) % 360));
+const hueOf = (n: number): string => String((n * 47) % 360);
+
+function setChip(chip: HTMLElement, n: number): void {
+  chip.textContent = n > 0 ? String(n) : '';
+  chip.style.setProperty('--hue', hueOf(n));
 }
 
-/** Stops Tumble's loop and forgets the run. */
+/** Draws the Tumble HUD from the run: a stage's goal, discs left and next discs, or the endless score. */
+function renderTumbleHud(state: TumbleState): void {
+  if (tumbleStage) {
+    els.stageGoal.textContent = stageGoalText(tumbleStage.goal, state.made);
+    els.stageLeft.textContent = String(discsLeft(state));
+    setChip(els.stageChipNext, state.next);
+    setChip(els.stageChipLater, state.later);
+    return;
+  }
+  const best = Math.max(progress.tumbleBest, state.score);
+  els.tumbleScore.textContent = String(state.score);
+  els.tumbleBest.textContent = best > 0 ? String(best) : '-';
+  els.tumbleTens.textContent = String(state.tens);
+  setChip(els.tumbleNext, state.next);
+}
+
+/** Stops Tumble's loop and forgets the run, so nothing of it reaches a screen that has moved on. */
 function stopTumble(): void {
   cancelAnimationFrame(frameRequest);
+  clearTimeout(speechTimer);
+  speechTimer = undefined;
+  speech.clear();
   tumble = null;
+  tumbleStage = null;
   queuedDrop = null;
   aiming = false;
   epoch++;
 }
 
-/** Starts a new Tumble run from a fresh seed. */
-function beginTumble(): void {
+/** Starts a run of `stage` from its fixed seed, or an endless run from a fresh one when `stage` is null. */
+function beginTumble(stage: Stage | null): void {
   stopTumble();
   session = null;
   flow = null;
-  tumble = startTumble(crypto.getRandomValues(new Uint32Array(1))[0]);
+  tumbleStage = stage;
+  tumble = stage ? startTumble(stage.seed, stageConfig(stage)) : startTumble(crypto.getRandomValues(new Uint32Array(1))[0]);
+  if (stage) lastStage = stage.number;
+  endlessStartBest = progress.tumbleBest;
+  endSeen = 0;
+  endDue = 0;
+  endShown = false;
+  spokenMade = 0;
   busy = false;
   closeDialogs();
   els.stuck.hidden = true;
   showScreen('game');
   setFlowScreen(false);
+  els.back.textContent = 'Stages';
   els.levelStats.hidden = true;
   els.undo.hidden = true;
   els.showHint.hidden = true;
   els.board.hidden = true;
-  els.tumbleStats.hidden = false;
+  els.tumbleStats.hidden = stage !== null;
+  els.stageStats.hidden = stage === null;
+  els.stageGoal.hidden = stage === null;
   els.jar.hidden = false;
   els.tumbleRules.hidden = false;
-  els.tumbleRules.textContent = TUMBLE_RULES;
-  els.title.textContent = 'Tumble';
-  tumbleView.reset();
-  tumbleView.resize();
-  aimX = RULES.tumble.jarWidth / 2;
+  els.tumbleRules.textContent = stage ? STAGE_RULES : TUMBLE_RULES;
+  els.title.textContent = stage ? `Stage ${stage.number}` : 'Endless';
+  const title = stage ? `Stage ${stage.number} jar` : 'Endless jar';
+  els.jarCanvas.setAttribute('aria-label', jarLabelText(title));
+  tumbleView.reset(tumble.config.jarWidth);
+  aimX = tumble.config.jarWidth / 2;
   renderTumbleHud(tumble);
-  announce('Tumble. Drop discs; two of the same number merge into the next.');
+  announce(
+    `${stage ? stageOpenText(stage.number, stageGoalText(stage.goal, 0), stage.budget) : 'Endless Tumble. Drop discs; two of the same number merge into the next.'} ${holdText(tumble.held, tumble.next)}`,
+  );
   lastFrame = 0;
   stepDebt = 0;
+  els.jarCanvas.focus({ preventScroll: true });
   frameRequest = requestAnimationFrame(tumbleFrame);
+}
+
+/** Queues a spoken result of the run, said with the others of the same drop; a later text under the same key replaces the earlier. */
+function say(key: string, text: string): void {
+  speech.set(key, text);
+  speechTimer ??= setTimeout(() => {
+    speechTimer = undefined;
+    announce([...speech.values()].join(' '));
+    speech.clear();
+  }, CONFIG.tumble.speakDelayMs);
 }
 
 /** Drops the held disc at x if the cooldown allows, else keeps the release for when it does. */
 function releaseDisc(x: number): void {
-  if (!tumble || tumble.over) return;
+  if (!tumble || tumble.status !== 'playing') return;
   if (canDrop(tumble)) {
     tumble = dropDisc(tumble, x);
     renderTumbleHud(tumble);
-  } else {
+    say('hold', holdText(tumble.held, tumble.next));
+    const left = discsLeft(tumble);
+    if (tumbleStage && left !== null && (CONFIG.tumble.leftSpoken as readonly number[]).includes(left)) say('left', discsLeftText(left));
+  } else if (discsLeft(tumble) !== 0) {
     queuedDrop = x;
   }
 }
@@ -559,7 +717,18 @@ function tumbleFrame(now: number): void {
     handleTumbleEvents(result.events, now);
     renderTumbleHud(tumble);
   }
-  if (tumble) tumbleView.draw(tumble, aimX, canDrop(tumble), now);
+  if (tumble) {
+    keepEndlessBest(tumble);
+    settleEnd(tumble, now);
+    tumbleView.draw(tumble, aimX, canDrop(tumble), now);
+  }
+}
+
+/** Saves a raised endless best at once, so it survives leaving the run. */
+function keepEndlessBest(run: TumbleState): void {
+  if (tumbleStage || run.score <= progress.tumbleBest) return;
+  progress = recordEndless(progress, run.score);
+  saveProgress(progress);
 }
 
 function handleTumbleEvents(events: readonly TumbleEvent[], now: number): void {
@@ -568,7 +737,7 @@ function handleTumbleEvents(events: readonly TumbleEvent[], now: number): void {
     if (event.kind === 'merge') {
       playClear(event.chain - 1);
       buzz('clear');
-      if (event.chain >= 2) announce(`Chain ${event.chain}.`);
+      say('merge', mergeText(event.n, event.chain));
     } else if (event.kind === 'hit') {
       if (now - lastThud >= CONFIG.tumble.thudGapMs) {
         lastThud = now;
@@ -577,40 +746,79 @@ function handleTumbleEvents(events: readonly TumbleEvent[], now: number): void {
     } else if (event.kind === 'burst') {
       playWin();
       buzz('clear');
-      announce(`Ten. ${plural(event.cleared.length, 'disc')} cleared.`);
-    } else if (event.kind === 'over') {
-      void showTumbleOver();
+      say('burst', burstText(event.cleared.length));
+    } else if (event.kind === 'danger') {
+      say('danger', dangerText(event.on));
     }
+  }
+  if (tumble && tumbleStage && tumble.status === 'playing' && tumble.made !== spokenMade) {
+    spokenMade = tumble.made;
+    say('goal', `${stageGoalText(tumbleStage.goal, tumble.made)}.`);
   }
 }
 
-async function showTumbleOver(): Promise<void> {
-  const ended = tumble;
-  if (!ended) return;
-  const token = ++epoch;
-  const record = ended.score > tumbleBest;
-  const previousBest = tumbleBest;
-  tumbleBest = Math.max(tumbleBest, ended.score);
-  renderTumbleHud(ended);
-  await sleep(CONFIG.tumble.overDelayMs);
-  if (token !== epoch) return;
-  els.tumbleOverScore.textContent = String(ended.score);
-  els.tumbleOverSummary.textContent = tumbleTotalsText(ended.tens, ended.highest);
-  els.tumbleOverBest.textContent = record ? 'New best score!' : `Best score: ${previousBest}`;
-  announce(`The jar overflowed. Score ${ended.score}. ${tumbleTotalsText(ended.tens, ended.highest)}`);
+/**
+ * Once the run has ended, saves a win at once, then shows the end's dialog after a beat:
+ * a won stage waits for a made 10 to burst, a lost run for the overflow to be seen.
+ */
+function settleEnd(run: TumbleState, now: number): void {
+  if (run.status === 'playing' || endShown) return;
+  if (endSeen === 0) {
+    endSeen = now;
+    if (tumbleStage && run.status === 'won') {
+      progress = recordStage(progress, tumbleStage.number, tumbleStars(run));
+      saveProgress(progress);
+    }
+  }
+  if (endDue === 0) {
+    if (run.status === 'won' && burning(run) && now - endSeen < CONFIG.tumble.winMaxMs) return;
+    endDue = now + (run.status === 'won' ? CONFIG.tumble.winDelayMs : CONFIG.tumble.overDelayMs);
+  }
+  if (now < endDue) return;
+  endShown = true;
+  if (!tumbleStage) showEndlessOver(run);
+  else if (run.status === 'won') showStageWon(tumbleStage, run);
+  else showStageLost(tumbleStage, run);
+}
+
+function showEndlessOver(run: TumbleState): void {
+  const record = run.score > endlessStartBest;
+  els.tumbleOverScore.textContent = String(run.score);
+  els.tumbleOverSummary.textContent = tumbleTotalsText(run.tens, run.highest);
+  els.tumbleOverBest.textContent = record ? 'New best score!' : `Best score: ${progress.tumbleBest}`;
+  announce(`The jar overflowed. Score ${run.score}. ${tumbleTotalsText(run.tens, run.highest)}`);
   openDialog(els.tumbleOver, els.tumbleAgain);
 }
 
-/** Pointer control of the jar: press and slide to aim, lift to drop. */
+function showStageWon(stage: Stage, run: TumbleState): void {
+  const stars = tumbleStars(run);
+  const left = discsLeft(run) ?? 0;
+  els.stageWonTitle.textContent = `Stage ${stage.number} cleared`;
+  landStars(els.stageWonStars, stars);
+  els.stageWonStars.setAttribute('aria-label', plural(stars, 'star'));
+  els.stageWonLeft.textContent = stageLeftOverText(left);
+  els.stageNext.hidden = nextStage(progress, stage.number, STAGES.length) === undefined;
+  announce(`Stage ${stage.number} cleared. ${plural(stars, 'star')}. ${stageLeftOverText(left)}`);
+  openDialog(els.stageWon, els.stageNext.hidden ? els.stageReplay : els.stageNext);
+}
+
+function showStageLost(stage: Stage, run: TumbleState): void {
+  const title = lostTitleText(run.status === 'overflow' ? 'overflow' : 'out-of-discs');
+  els.stageLostTitle.textContent = title;
+  els.stageLostMade.textContent = stageMadeText(stage.goal, run.made);
+  announce(`${title}. ${stageGoalText(stage.goal, run.made)}.`);
+  openDialog(els.stageLost, els.stageRetry);
+}
+
+/** Pointer and keyboard control of the jar: press and slide to aim and lift to drop; Left and Right aim, Space, Enter or Down drop. */
 function wireJar(): void {
   const canvas = els.jarCanvas;
-  const aimAt = (event: PointerEvent): void => {
-    const held = tumble?.held;
-    if (held === undefined) return;
-    aimX = clampDropX(held, tumbleView.worldX(event.clientX));
+  const aimTo = (x: number): void => {
+    if (tumble) aimX = clampDropX(tumble.config.jarWidth, tumble.held || 1, x);
   };
+  const aimAt = (event: PointerEvent): void => aimTo(tumbleView.worldX(event.clientX));
   canvas.addEventListener('pointerdown', (event) => {
-    if (!tumble || tumble.over || dialog || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    if (!tumble || tumble.status !== 'playing' || dialog || (event.pointerType === 'mouse' && event.button !== 0)) return;
     aiming = true;
     canvas.setPointerCapture(event.pointerId);
     aimAt(event);
@@ -626,6 +834,16 @@ function wireJar(): void {
   });
   canvas.addEventListener('pointercancel', () => {
     aiming = false;
+  });
+  canvas.addEventListener('keydown', (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey || !tumble || tumble.status !== 'playing' || dialog) return;
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.preventDefault();
+      aimTo(aimX + (event.key === 'ArrowLeft' ? -CONFIG.tumble.aimStep : CONFIG.tumble.aimStep));
+    } else if (event.key === ' ' || event.key === 'Enter' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      if (!event.repeat) releaseDisc(aimX);
+    }
   });
   canvas.addEventListener('contextmenu', (event) => event.preventDefault());
   new ResizeObserver(() => tumbleView.resize()).observe(canvas);
@@ -738,8 +956,8 @@ function recordWin(current: Session): void {
 /** The level the win dialog's Next goes to: the next open one not yet solved. */
 const nextTarget = (mode: Mode): number | undefined => (mode.kind === 'level' ? nextLevel(progress, mode.number, LEVELS.length) : undefined);
 
-/** Fills the win dialog's stars, the earned ones landing one after another (at once under reduced motion). */
-function landStars(stars: number): void {
+/** Fills a dialog's stars, the earned ones landing one after another (at once under reduced motion). */
+function landStars(target: HTMLElement, stars: number): void {
   const spans = [0, 1, 2].map((i) => {
     const star = document.createElement('span');
     star.className = i < stars ? 'star earned' : 'star';
@@ -747,7 +965,7 @@ function landStars(stars: number): void {
     star.style.setProperty('--order', String(i));
     return star;
   });
-  els.winStars.replaceChildren(...spans);
+  target.replaceChildren(...spans);
 }
 
 function showWin(current: Session): void {
@@ -755,7 +973,7 @@ function showWin(current: Session): void {
   const stars = starsOf(current.state);
   const record = current.startBest === undefined || swipes < current.startBest;
   els.winTitle.textContent = `${titleOf(current.mode)} cleared`;
-  landStars(stars);
+  landStars(els.winStars, stars);
   els.winStars.setAttribute('aria-label', plural(stars, 'star'));
   els.winSwipes.textContent = `Solved in ${plural(swipes, 'swipe')} (par ${current.level.par})`;
   els.winHint.textContent = hintCostText(RULES.hintStarCap);
@@ -819,10 +1037,16 @@ function runCommand(command: Command): void {
     renderMute();
     return;
   }
+  if (command === 'back' && !els.stages.hidden) {
+    showLevels();
+    return;
+  }
   if (!session && !flow && !tumble) return;
-  if (command === 'back') showLevels();
-  else if (tumble) {
-    if (command === 'restart') beginTumble();
+  if (command === 'back') {
+    if (tumble) showStages();
+    else showLevels();
+  } else if (tumble) {
+    if (command === 'restart') beginTumble(tumbleStage);
   } else if (flow) {
     if (command === 'restart') beginFlow();
   } else if (command === 'hint') void showHint();
@@ -854,13 +1078,23 @@ function wireUp(): void {
 
   els.daily.addEventListener('click', () => startSession({ kind: 'daily', date: utcDate(new Date()) }));
   els.flow.addEventListener('click', beginFlow);
-  els.tumble.addEventListener('click', beginTumble);
-  els.tumbleAgain.addEventListener('click', beginTumble);
-  $('tumble-levels').addEventListener('click', showLevels);
+  els.tumble.addEventListener('click', showStages);
+  els.endless.addEventListener('click', () => beginTumble(null));
+  $('stages-back').addEventListener('click', showLevels);
+  els.tumbleAgain.addEventListener('click', () => beginTumble(null));
+  $('tumble-levels').addEventListener('click', showStages);
+  els.stageRetry.addEventListener('click', () => beginTumble(tumbleStage));
+  els.stageReplay.addEventListener('click', () => beginTumble(tumbleStage));
+  els.stageNext.addEventListener('click', () => {
+    const number = tumbleStage ? nextStage(progress, tumbleStage.number, STAGES.length) : undefined;
+    if (number !== undefined) beginTumble(STAGES[number - 1]);
+  });
+  $('stage-won-stages').addEventListener('click', showStages);
+  $('stage-lost-stages').addEventListener('click', showStages);
   wireJar();
   els.lostAgain.addEventListener('click', beginFlow);
   $('lost-levels').addEventListener('click', showLevels);
-  $('back').addEventListener('click', showLevels);
+  els.back.addEventListener('click', () => runCommand('back'));
   $('win-levels').addEventListener('click', showLevels);
   $('undo').addEventListener('click', () => runCommand('undo'));
   $('restart').addEventListener('click', () => runCommand('restart'));
@@ -890,7 +1124,7 @@ els.stamp.textContent = stampText(__APP_VERSION__, __APP_COMMIT__);
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    takeUpdate(updates.controllerChanged(els.levels.hidden ? 'play' : 'levels'));
+    takeUpdate(updates.controllerChanged(els.game.hidden ? 'levels' : 'play'));
   });
   els.update.addEventListener('click', () => location.reload());
   window.addEventListener('load', () => {
