@@ -9,6 +9,7 @@ import {
   type Disc,
   discRadius,
   discsLeft,
+  dropAngle,
   dropDisc,
   ENDLESS,
   startTumble,
@@ -75,6 +76,16 @@ describe('dropping', () => {
     expect([after.held, after.next]).toEqual([before.next, before.later]);
     expect(after.cooldown).toBe(JAR.cooldownSteps);
     expect(dropDisc(startTumble(3), 1e9).discs[0].x).toBe(JAR.jarWidth - discRadius(before.held));
+  });
+
+  it('turns the held disc by an angle that merges do not change: it is fixed from when it is held until it lands', () => {
+    const r1 = discRadius(1);
+    const state = withDiscs([disc(1, 1, 40, floorY(1)), disc(2, 1, 40 + 2 * r1, floorY(1))], { drops: 5 });
+    const merged = advance(state, 2).state;
+    expect(merged.nextId).toBeGreaterThan(state.nextId);
+    expect(dropAngle(merged.drops)).toBe(dropAngle(state.drops));
+    const dropped = dropDisc({ ...merged, held: 4, cooldown: 0 }, 50);
+    expect(dropped.discs[dropped.discs.length - 1].angle).toBe(dropAngle(state.drops));
   });
 
   it('refuses a drop at an x that is not a finite number', () => {
@@ -179,6 +190,55 @@ describe('a disc rolling into one that sleeps', () => {
     expect(find(state, sleeperId).x).toBe(find(start, sleeperId).x);
     const fast = roll(1, 10, 70);
     expect(find(stepTumble(fast.start).state, fast.sleeperId).calm).toBe(0);
+  });
+
+  /** A mover rolling right at `speed` into a touching row of sleepers of the numbers `row`. */
+  const rowOf = (mover: number, speed: number, row: number[]): TumbleState => {
+    const discs = [disc(1, mover, discRadius(mover) + 2, floorY(mover), { vx: speed, spin: speed / discRadius(mover) })];
+    for (const [i, n] of row.entries()) {
+      const last = discs[i];
+      const gap = Math.sqrt((last.r + discRadius(n)) ** 2 - (last.r - discRadius(n)) ** 2) + 0.02;
+      discs.push(disc(2 + i, n, last.x + gap, floorY(n), { calm: JAR.sleepSteps }));
+    }
+    return withDiscs(discs);
+  };
+
+  it('moves a whole row of sleepers, which a heavy disc would otherwise stop dead against', () => {
+    const start = rowOf(10, 60, [3, 4, 3, 4]);
+    const state = advance(start, 30).state;
+    expect(find(state, 1).x - find(start, 1).x).toBeGreaterThan(1);
+    expect(find(state, 5).x - find(start, 5).x).toBeGreaterThan(2);
+    expect(find(advance(start, 5).state, 1).vx).toBeGreaterThan(10);
+  });
+
+  it('wakes nothing in a row when the mover is light and slow', () => {
+    const start = rowOf(1, 20, [3, 4, 3, 4]);
+    const state = advance(start, 60).state;
+    expect(state.discs.slice(1).every((d) => d.calm === JAR.sleepSteps && d.x === find(start, d.id).x)).toBe(true);
+  });
+
+  it('shifts the top of a settled pile that a heavy disc hits low', () => {
+    // A 4 and a 5 on the floor with a 3 resting in the valley between them, all asleep.
+    const [left, right, top] = [4, 5, 3];
+    const xl = 40;
+    const xr = xl + Math.sqrt((discRadius(left) + discRadius(right)) ** 2 - (discRadius(left) - discRadius(right)) ** 2) + 0.02;
+    const [yl, yr] = [floorY(left), floorY(right)];
+    const [dl, dr] = [discRadius(left) + discRadius(top), discRadius(right) + discRadius(top)];
+    const [dx, dy] = [xr - xl, yr - yl];
+    const span = Math.hypot(dx, dy);
+    const along = (dl * dl - dr * dr + span * span) / (2 * span);
+    const off = Math.sqrt(dl * dl - along * along);
+    const topX = xl + (along * dx) / span + (off * dy) / span;
+    const topY = yl + (along * dy) / span - (off * dx) / span;
+    const sleeping = { calm: JAR.sleepSteps };
+    const pile = [disc(2, left, xl, yl, sleeping), disc(3, right, xr, yr, sleeping), disc(4, top, topX, topY, sleeping)];
+    const settled = advance(withDiscs(pile), 120).state;
+    expect(settled.discs.every((d) => d.calm === JAR.sleepSteps)).toBe(true);
+    const hit = withDiscs([disc(1, 10, xl - 30, floorY(10), { vx: 100, spin: 100 / discRadius(10) }), ...pile]);
+    const end = advance(hit, 240).state;
+    expect(Math.hypot(find(end, 4).x - topX, find(end, 4).y - topY)).toBeGreaterThan(3);
+    const light = withDiscs([disc(1, 1, xl - 30, floorY(1), { vx: 20, spin: 20 / discRadius(1) }), ...pile]);
+    expect(find(advance(light, 240).state, 4).x).toBe(topX);
   });
 });
 

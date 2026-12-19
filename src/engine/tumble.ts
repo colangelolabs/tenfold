@@ -22,6 +22,8 @@ const SLOP = 0.01;
 const TOUCH = 0.05;
 /** A disc that ends a step less than this from where it began does not count as moving, so a pile wedged tight between walls and other discs still sleeps. */
 const SHIFT = 0.04;
+/** A woken sleeper wakes the sleepers within this gap of it. */
+const TOUCH_WAKE = 0.5;
 /** Discs still overlapping more than this after the position passes stay awake, so the next step keeps pushing them apart. */
 const TOLERANCE = 0.3;
 
@@ -274,8 +276,8 @@ export function tumbleStars(state: TumbleState): number {
   return left >= three ? 3 : left >= two ? 2 : 1;
 }
 
-/** The angle a disc with this id is dropped at, which the held disc is drawn with. */
-export const dropAngle = (id: number): number => (id * 2.4) % TAU - Math.PI;
+/** The angle the disc dropped as the `drops`th is dropped at, which the held disc is drawn with: fixed while it is held, whatever merges happen meanwhile. */
+export const dropAngle = (drops: number): number => (drops * 2.4) % TAU - Math.PI;
 
 /** Drops the held disc at `x` (clamped to fit). Nothing happens for an `x` that is not a finite number, during the cooldown, with no discs left or after the end; a drop onto a full jar ends the run. */
 export function dropDisc(state: TumbleState, x: number): TumbleState {
@@ -283,7 +285,7 @@ export function dropDisc(state: TumbleState, x: number): TumbleState {
   if (state.discs.length >= T.maxDiscs) return { ...state, status: 'overflow' };
   const { budget, dropWeights, jarWidth } = state.config;
   const r = discRadius(state.held);
-  const dropped: Disc = { id: state.nextId, n: state.held, x: clampDropX(jarWidth, state.held, x), y: -r, vx: 0, vy: 0, r, angle: dropAngle(state.nextId), spin: 0, calm: 0, fuse: -1, fresh: true };
+  const dropped: Disc = { id: state.nextId, n: state.held, x: clampDropX(jarWidth, state.held, x), y: -r, vx: 0, vy: 0, r, angle: dropAngle(state.drops), spin: 0, calm: 0, fuse: -1, fresh: true };
   const dealt = budget === null || state.drops + 3 < budget;
   const upcoming = dealt ? draw(state.rng, dropWeights) : { n: 0, rng: state.rng };
   return {
@@ -481,20 +483,34 @@ function solvePositions(discs: readonly Mut[], contacts: readonly Contact[], wid
   return deep;
 }
 
-/** Wakes a sleeper that a swelling disc, or one with more momentum than the sleeper's mass at `wakeSpeed` (mass times speed squared), is about to touch: a heavy disc shoves a small one, a small one cannot stir a big one. */
+/**
+ * Wakes the sleepers a moving disc is about to touch when its mass times speed squared exceeds the
+ * sleeper's mass times `wakeSpeed` squared (a swelling disc wakes whatever it touches): a heavy disc
+ * shoves a small one, a small one cannot stir a big one. A woken sleeper hands the same amount on to
+ * the sleepers it touches, and so on through the row, in index order and once each, so a heavy disc
+ * moves a whole row of sleepers instead of stopping against the second.
+ */
 function wakeSleepersTouched(discs: readonly Mut[]): void {
   const slow = T.wakeSpeed * T.wakeSpeed;
-  for (let i = 0; i < discs.length; i++) {
-    const a = discs[i];
-    for (let j = i + 1; j < discs.length; j++) {
-      const b = discs[j];
-      if (isAsleep(a) === isAsleep(b)) continue;
-      const [sleeper, mover] = isAsleep(a) ? [a, b] : [b, a];
-      if (mass(mover.n) * (mover.vx * mover.vx + mover.vy * mover.vy) <= mass(sleeper.n) * slow && !isGrowing(mover)) continue;
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const reach = a.r + b.r + SKIN;
-      if (dx * dx + dy * dy < reach * reach) sleeper.calm = 0;
+  const carried = discs.map((d) => (isAsleep(d) ? -1 : mass(d.n) * (d.vx * d.vx + d.vy * d.vy)));
+  const queue: number[] = [];
+  for (let i = 0; i < discs.length; i++) if (carried[i] >= 0) queue.push(i);
+  const movers = queue.length;
+  for (let head = 0; head < queue.length; head++) {
+    const waker = discs[queue[head]];
+    // A mover may reach a sleeper this step; a woken sleeper only wakes those it touches.
+    const slack = head < movers ? SKIN : TOUCH_WAKE;
+    for (let j = 0; j < discs.length; j++) {
+      const sleeper = discs[j];
+      if (!isAsleep(sleeper)) continue;
+      if (carried[queue[head]] <= mass(sleeper.n) * slow && !(head < movers && isGrowing(waker))) continue;
+      const dx = sleeper.x - waker.x;
+      const dy = sleeper.y - waker.y;
+      const reach = waker.r + sleeper.r + slack;
+      if (dx * dx + dy * dy >= reach * reach) continue;
+      sleeper.calm = 0;
+      carried[j] = carried[queue[head]];
+      queue.push(j);
     }
   }
 }

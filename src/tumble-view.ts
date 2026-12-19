@@ -431,7 +431,7 @@ export class TumbleView {
     // The held disc, above the jar.
     if (holding) {
       const x = clampDropX(this.jarWidth, state.held, aimX);
-      this.disc(x, -FX.zoneHeight / 2, state.held, discRadius(state.held), dropAngle(state.nextId), ready ? 1 : 0.4, !ready);
+      this.disc(x, -FX.zoneHeight / 2, state.held, discRadius(state.held), dropAngle(state.drops), ready ? 1 : 0.4, !ready);
     }
   }
 }
