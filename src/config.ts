@@ -33,6 +33,10 @@ export const CONFIG = {
     speakDelayMs: 450,
     /** Room above the jar for the held disc, in jar units. */
     zoneHeight: 30,
+    /** The throwing gesture, in jar units: sliding this far up or down from the press starts a throw, coming back within cancelUnits of where it began cancels it, and a pull of fullPullUnits is full power. */
+    aim: { armUnits: 9, cancelUnits: 5, fullPullUnits: 42 },
+    /** A disc moving faster than this (jar units a second) leaves a trail. */
+    trailSpeed: 170,
     flashMs: 240,
     /** A hard landing squashes the discs that met for this long, by up to squashMax of their size at landing speeds of squashSpeed (jar units a second) and above. */
     squashMs: 200,

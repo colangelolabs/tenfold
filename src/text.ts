@@ -93,6 +93,9 @@ export const TUMBLE_RULES = 'Drop discs. Two of the same number merge into the n
 /** The one rules line under a stage's jar. */
 export const STAGE_RULES = 'Equal discs merge into the next number. A 10 bursts. Reach the goal before the discs run out or the jar overflows.';
 
+/** The line about throwing, after a jar's rules line. */
+export const THROW_RULES = 'Slide to place a disc and lift to drop it. To throw, slide up or down to stretch a line, then lift.';
+
 /** What a Tumble run made in all, for the dialog and a screen reader. */
 export const tumbleTotalsText = (tens: number, highest: number): string => `${plural(tens, 'ten')} made. Highest number: ${highest}.`;
 

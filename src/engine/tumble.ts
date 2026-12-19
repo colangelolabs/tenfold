@@ -12,6 +12,7 @@ import { step as rngStep } from './rng.ts';
 import { RULES } from './rules.ts';
 
 const T = RULES.tumble;
+const NO_OBSTACLES: readonly Obstacle[] = [];
 const DT = T.stepSeconds;
 const TOP = RULES.target;
 const TAU = 2 * Math.PI;
@@ -24,6 +25,8 @@ const TOUCH = 0.05;
 const SHIFT = 0.04;
 /** A woken sleeper wakes the sleepers within this gap of it. */
 const TOUCH_WAKE = 0.5;
+/** A change of velocity beyond gravity and damping bigger than this in one step is a bounce. */
+const BOUNCE = 8;
 /** Discs still overlapping more than this after the position passes stay awake, so the next step keeps pushing them apart. */
 const TOLERANCE = 0.3;
 
@@ -33,10 +36,20 @@ export interface TumbleGoal {
   readonly count: number;
 }
 
-/** A disc a stage starts with: dropped into an empty jar at `x` before play, so the pile is at rest when it begins. */
+/** A disc a stage starts with: dropped into the jar at `x` before play, or set down at (`x`, `y`) where a straight drop cannot reach, so the pile is at rest when it begins. */
 export interface StartDisc {
   readonly n: number;
   readonly x: number;
+  readonly y?: number;
+}
+
+/** A fixed obstacle: the segment from (x1, y1) to (x2, y2) thickened by `r` on every side, so a peg is a segment of no length and a shelf a long one. Discs bounce off it, roll along it and sleep on it. */
+export interface Obstacle {
+  readonly x1: number;
+  readonly y1: number;
+  readonly x2: number;
+  readonly y2: number;
+  readonly r: number;
 }
 
 /** The jar and the drops of one run: the endless jar, or a stage's. */
@@ -51,6 +64,8 @@ export interface TumbleConfig {
   /** Discs the player may drop; null for no limit. */
   readonly budget: number | null;
   readonly start: readonly StartDisc[];
+  /** Pegs and shelves in the jar; none when absent. */
+  readonly obstacles?: readonly Obstacle[];
   /** Discs left over at a win that earn two stars and three; a win always earns one. */
   readonly stars: readonly [number, number] | null;
 }
@@ -170,6 +185,10 @@ interface Contact {
   readonly sign: number;
   /** Radius that sets how much a rolling disc resists turning on this contact. */
   readonly lever: number;
+  /** How far apart the surfaces are, negative when they overlap. */
+  readonly gap: number;
+  /** Whether the contact is with an obstacle, which a fresh disc touching is no longer fresh for. */
+  readonly solid: boolean;
   jn: number;
   jt: number;
   jr: number;
@@ -248,11 +267,19 @@ export function startTumble(seed: number, config: TumbleConfig = ENDLESS): Tumbl
 /** Drops the config's starting discs one after another and lets the pile come to rest, so a stage opens on a calm jar. */
 function withStartDiscs(fresh: TumbleState): TumbleState {
   let state: TumbleState = { ...fresh, config: { ...fresh.config, goal: null, budget: null, start: [] } };
-  for (const { n, x } of fresh.config.start) {
-    state = dropDisc({ ...state, held: n, cooldown: 0 }, x);
+  for (const { n, x, y } of fresh.config.start) {
+    const held = { ...state, held: n, cooldown: 0 };
+    state = y === undefined ? dropDisc(held, x) : setDown(held, x, y);
     for (let i = 0; i < START_REST_LIMIT && !state.discs.every(isAsleep); i++) state = stepTumble(state).state;
   }
   return { ...fresh, discs: state.discs.map((d) => ({ ...d, fresh: false })), nextId: state.nextId };
+}
+
+/** Puts the held disc at rest at (x, y), where it stays until something moves it. */
+function setDown(state: TumbleState, x: number, y: number): TumbleState {
+  const r = discRadius(state.held);
+  const placed: Disc = { id: state.nextId, n: state.held, x, y, vx: 0, vy: 0, r, angle: dropAngle(state.drops), spin: 0, calm: 0, fuse: -1, fresh: false };
+  return { ...state, discs: [...state.discs, placed], nextId: state.nextId + 1 };
 }
 
 /** Whether a disc can be dropped now: the run is on, the cooldown is over and a stage has discs left. */
@@ -279,13 +306,12 @@ export function tumbleStars(state: TumbleState): number {
 /** The angle the disc dropped as the `drops`th is dropped at, which the held disc is drawn with: fixed while it is held, whatever merges happen meanwhile. */
 export const dropAngle = (drops: number): number => (drops * 2.4) % TAU - Math.PI;
 
-/** Drops the held disc at `x` (clamped to fit). Nothing happens for an `x` that is not a finite number, during the cooldown, with no discs left or after the end; a drop onto a full jar ends the run. */
-export function dropDisc(state: TumbleState, x: number): TumbleState {
-  if (!canDrop(state) || !Number.isFinite(x)) return state;
+/** Lets go of the held disc at (x, y) with velocity (vx, vy): the one place a disc enters the jar. */
+function release(state: TumbleState, x: number, y: number, vx: number, vy: number): TumbleState {
   if (state.discs.length >= T.maxDiscs) return { ...state, status: 'overflow' };
   const { budget, dropWeights, jarWidth } = state.config;
   const r = discRadius(state.held);
-  const dropped: Disc = { id: state.nextId, n: state.held, x: clampDropX(jarWidth, state.held, x), y: -r, vx: 0, vy: 0, r, angle: dropAngle(state.drops), spin: 0, calm: 0, fuse: -1, fresh: true };
+  const dropped: Disc = { id: state.nextId, n: state.held, x: clampDropX(jarWidth, state.held, x), y, vx, vy, r, angle: dropAngle(state.drops), spin: 0, calm: 0, fuse: -1, fresh: true };
   const dealt = budget === null || state.drops + 3 < budget;
   const upcoming = dealt ? draw(state.rng, dropWeights) : { n: 0, rng: state.rng };
   return {
@@ -301,6 +327,86 @@ export function dropDisc(state: TumbleState, x: number): TumbleState {
     dropStep: state.steps,
     nextId: state.nextId + 1,
   };
+}
+
+/** Drops the held disc at `x` (clamped to fit). Nothing happens for an `x` that is not a finite number, during the cooldown, with no discs left or after the end; a drop onto a full jar ends the run. */
+export function dropDisc(state: TumbleState, x: number): TumbleState {
+  if (!canDrop(state) || !Number.isFinite(x)) return state;
+  return release(state, x, -discRadius(state.held), 0, 0);
+}
+
+/** The held disc's speed after a throw: the vector's length, at most `throwMaxSpeed`; 0 for a vector too short to be a throw. */
+function throwSpeed(vx: number, vy: number): number {
+  const speed = Math.sqrt(vx * vx + vy * vy);
+  return speed < T.throwMinSpeed ? 0 : Math.min(speed, T.throwMaxSpeed);
+}
+
+/** Throws the held disc from `x` along the top with velocity (vx, vy), its speed held to `throwMaxSpeed`. A vector shorter than `throwMinSpeed` is a straight drop. Nothing happens for numbers that are not finite, during the cooldown, with no discs left or after the end. */
+export function throwDisc(state: TumbleState, x: number, vx: number, vy: number): TumbleState {
+  if (!canDrop(state) || !Number.isFinite(x) || !Number.isFinite(vx) || !Number.isFinite(vy)) return state;
+  const speed = throwSpeed(vx, vy);
+  if (speed === 0) return dropDisc(state, x);
+  const length = Math.sqrt(vx * vx + vy * vy);
+  return release(state, x, T.holdY, (vx / length) * speed, (vy / length) * speed);
+}
+
+/** The height a disc of the held number dropped straight down at `x` first comes to rest against: the floor, the pile or an obstacle, whichever is highest (the disc's centre, in jar units). */
+export function dropLanding(state: TumbleState, x: number): number {
+  const r = discRadius(state.held);
+  const cx = clampDropX(state.config.jarWidth, state.held, x);
+  let landY = T.jarHeight - r;
+  for (const d of state.discs) {
+    const reach = r + d.r;
+    const dx = Math.abs(cx - d.x);
+    if (dx < reach) landY = Math.min(landY, d.y - Math.sqrt(reach * reach - dx * dx));
+  }
+  for (const o of state.config.obstacles ?? NO_OBSTACLES) {
+    const reach = r + o.r;
+    // Scan down from the top for the first height at which the disc touches the obstacle, then narrow it.
+    let high = -r;
+    for (let y = -r; y < landY; y += 1) {
+      if (nearestOn(o, cx, y).d <= reach) {
+        let low = y;
+        for (let i = 0; i < 12; i++) {
+          const mid = (high + low) / 2;
+          if (nearestOn(o, cx, mid).d <= reach) low = mid;
+          else high = mid;
+        }
+        landY = Math.min(landY, high);
+        break;
+      }
+      high = y;
+    }
+  }
+  return landY;
+}
+
+/**
+ * The first part of a throw's path as the engine will play it: the held disc's place at the throw and
+ * then every `previewEvery` steps, for at most `previewSteps` steps, ignoring the other discs; it stops
+ * `previewAfterBounce` marks after the first wall, ceiling or obstacle it meets. Empty when no disc is held.
+ */
+export function throwPath(state: TumbleState, x: number, vx: number, vy: number): readonly { readonly x: number; readonly y: number }[] {
+  if (state.held <= 0 || !Number.isFinite(x) || !Number.isFinite(vx) || !Number.isFinite(vy)) return [];
+  const speed = throwSpeed(vx, vy);
+  const alone: TumbleState = { ...state, discs: [], cooldown: 0, status: 'playing', config: { ...state.config, budget: null, goal: null } };
+  let current = speed === 0 ? dropDisc(alone, x) : throwDisc(alone, x, vx, vy);
+  const keep = 1 - T.damping * DT;
+  const marks = [{ x: current.discs[0].x, y: current.discs[0].y }];
+  let bounced = -1;
+  for (let i = 1; i <= T.previewSteps && bounced < T.previewAfterBounce; i++) {
+    const before = current.discs[0];
+    current = stepTumble(current).state;
+    const d = current.discs[0];
+    const dvx = d.vx - before.vx * keep;
+    const dvy = d.vy - (before.vy + T.gravity * DT) * keep;
+    if (bounced < 0 && dvx * dvx + dvy * dvy > BOUNCE * BOUNCE) bounced = 0;
+    if (i % T.previewEvery === 0) {
+      marks.push({ x: d.x, y: d.y });
+      if (bounced >= 0) bounced += 1;
+    }
+  }
+  return marks;
 }
 
 /** Gaps wider than this that are not closing fast enough to matter this step leave the contact list. */
@@ -325,8 +431,20 @@ interface Hit {
   ny: number;
 }
 
-/** The contacts of awake discs with each other, asleep neighbours and the walls. */
-function contactsOf(discs: Mut[], hits: Hit, width: number): Contact[] {
+/** The point of an obstacle's segment nearest (x, y): its distance and the unit direction from (x, y) toward it (straight up when (x, y) is on it). */
+function nearestOn(o: Obstacle, x: number, y: number): { readonly d: number; readonly nx: number; readonly ny: number } {
+  const sx = o.x2 - o.x1;
+  const sy = o.y2 - o.y1;
+  const length2 = sx * sx + sy * sy;
+  const along = length2 > 0 ? Math.min(1, Math.max(0, ((x - o.x1) * sx + (y - o.y1) * sy) / length2)) : 0;
+  const dx = o.x1 + sx * along - x;
+  const dy = o.y1 + sy * along - y;
+  const d = Math.sqrt(dx * dx + dy * dy);
+  return d > 1e-9 ? { d, nx: dx / d, ny: dy / d } : { d, nx: 0, ny: -1 };
+}
+
+/** The contacts of awake discs with each other, asleep neighbours, the walls, the ceiling and the obstacles. */
+function contactsOf(discs: Mut[], hits: Hit, width: number, obstacles: readonly Obstacle[]): Contact[] {
   const found: Contact[] = [];
   const noteHit = (speed: number, x: number, y: number, a: Mut, b: Mut | null, nx: number, ny: number): void => {
     if (speed > hits.speed) {
@@ -365,20 +483,27 @@ function contactsOf(discs: Mut[], hits: Hit, width: number): Contact[] {
       if (gap <= 0.5 && -vn >= T.hitSpeed) noteHit(-vn, a.x + dx / 2, a.y + dy / 2, a, b, nx, ny);
       const ib = awakeB ? inverseMass(b.n) : 0;
       const bounce = gap <= TOUCH && vn < -T.bounceMinSpeed;
-      found.push({ a, b, nx, ny, minVn: speculative(gap, vn, bounce), ia, ib, w: ia + ib, height: a.y + dy / 2, key: pushKey(Math.min(a.id, b.id), Math.max(a.id, b.id)), sign: a.id < b.id ? 1 : -1, lever: (ra * rb) / reach, jn: 0, jt: 0, jr: 0 });
+      found.push({ a, b, nx, ny, minVn: speculative(gap, vn, bounce), ia, ib, w: ia + ib, height: a.y + dy / 2, key: pushKey(Math.min(a.id, b.id), Math.max(a.id, b.id)), sign: a.id < b.id ? 1 : -1, lever: (ra * rb) / reach, gap, solid: false, jn: 0, jt: 0, jr: 0 });
     }
     if (!awakeA) continue;
     const walls: readonly [number, number, number][] = [
       [-1, 0, a.x - ra],
       [1, 0, width - a.x - ra],
       [0, 1, T.jarHeight - a.y - ra],
+      [0, -1, a.y - ra - T.ceilingY],
     ];
-    for (const [wall, [nx, ny, gap]] of walls.entries()) {
+    // A static contact: a wall, or the nearest point of an obstacle, whose number follows the walls'.
+    const addStatic = (number: number, nx: number, ny: number, gap: number, solid: boolean): void => {
       const vn = -(a.vx * nx + a.vy * ny);
-      if (gap > NEAR && gap > -vn * DT * 1.5) continue;
+      if (gap > NEAR && gap > -vn * DT * 1.5) return;
       const bounce = gap <= TOUCH && vn < -T.bounceMinSpeed;
       if (gap <= 0.5 && -vn >= T.hitSpeed) noteHit(-vn, a.x + nx * ra, a.y + ny * ra, a, null, nx, ny);
-      found.push({ a, b: null, nx, ny, minVn: speculative(gap, vn, bounce), ia, ib: 0, w: ia, height: a.y + ny * ra, key: pushKey(a.id, -wall - 1), sign: 1, lever: ra, jn: 0, jt: 0, jr: 0 });
+      found.push({ a, b: null, nx, ny, minVn: speculative(gap, vn, bounce), ia, ib: 0, w: ia, height: a.y + ny * ra, key: pushKey(a.id, -number - 1), sign: 1, lever: ra, gap, solid, jn: 0, jt: 0, jr: 0 });
+    };
+    for (const [wall, [nx, ny, gap]] of walls.entries()) addStatic(wall, nx, ny, gap, false);
+    for (const [k, o] of obstacles.entries()) {
+      const near = nearestOn(o, a.x, a.y);
+      addStatic(walls.length + k, near.nx, near.ny, near.d - ra - o.r, true);
     }
   }
   return found;
@@ -446,7 +571,7 @@ function solveVelocities(contacts: readonly Contact[]): void {
 }
 
 /** Pushes overlapping discs apart and keeps every disc inside the jar; returns the discs that still overlap deeply, which must not fall asleep yet. */
-function solvePositions(discs: readonly Mut[], contacts: readonly Contact[], width: number): Set<Mut> {
+function solvePositions(discs: readonly Mut[], contacts: readonly Contact[], width: number, obstacles: readonly Obstacle[]): Set<Mut> {
   const deep = new Set<Mut>();
   for (let pass = 0; pass < T.positionPasses; pass++) {
     for (const { a, b, ia, w } of contacts) {
@@ -468,9 +593,21 @@ function solvePositions(discs: readonly Mut[], contacts: readonly Contact[], wid
       b.y += ny * overlap * (1 - shareA);
     }
     for (const d of discs) {
+      if (isAsleep(d)) continue;
+      for (const o of obstacles) {
+        const near = nearestOn(o, d.x, d.y);
+        const overlap = d.r + o.r - near.d - SLOP;
+        if (overlap > 0) {
+          d.x -= near.nx * overlap;
+          d.y -= near.ny * overlap;
+        }
+      }
+    }
+    for (const d of discs) {
       if (d.x < d.r) d.x = d.r;
       else if (d.x > width - d.r) d.x = width - d.r;
       if (d.y > T.jarHeight - d.r) d.y = T.jarHeight - d.r;
+      else if (d.y < T.ceilingY + d.r) d.y = T.ceilingY + d.r;
     }
   }
   for (const { a, b } of contacts) {
@@ -516,7 +653,7 @@ function wakeSleepersTouched(discs: readonly Mut[]): void {
 }
 
 /** Gravity, contacts, movement, growth and sleep for one step; reports the hardest hit and returns what the contacts pushed with. */
-function move(discs: Mut[], events: TumbleEvent[], width: number, before: readonly Push[]): Push[] {
+function move(discs: Mut[], events: TumbleEvent[], width: number, obstacles: readonly Obstacle[], before: readonly Push[]): Push[] {
   const keep = 1 - T.damping * DT;
   for (const d of discs) {
     if (isAsleep(d)) continue;
@@ -532,7 +669,7 @@ function move(discs: Mut[], events: TumbleEvent[], width: number, before: readon
   wakeSleepersTouched(discs);
   const started = discs.map((d) => ({ x: d.x, y: d.y }));
   const hits: Hit = { speed: 0, x: 0, y: 0, id: 0, other: null, nx: 0, ny: 0 };
-  const contacts = contactsOf(discs, hits, width);
+  const contacts = contactsOf(discs, hits, width, obstacles);
   warmStart(contacts, before);
   solveVelocities(contacts);
   if (hits.speed > 0) events.push({ kind: 'hit', speed: hits.speed, x: hits.x, y: hits.y, id: hits.id, other: hits.other, nx: hits.nx, ny: hits.ny });
@@ -544,7 +681,7 @@ function move(discs: Mut[], events: TumbleEvent[], width: number, before: readon
     else if (d.angle < -Math.PI) d.angle += TAU;
     if (isGrowing(d)) d.r = d.r + swell(d.n) > discRadius(d.n) - 1e-9 ? discRadius(d.n) : d.r + swell(d.n);
   }
-  const deep = solvePositions(discs, contacts, width);
+  const deep = solvePositions(discs, contacts, width, obstacles);
   for (const [i, d] of discs.entries()) {
     if (!isSlow(d) || deep.has(d) || isGrowing(d) || (d.x - started[i].x) * (d.x - started[i].x) + (d.y - started[i].y) * (d.y - started[i].y) > SHIFT * SHIFT) d.calm = 0;
     else d.calm = Math.min(T.sleepSteps, d.calm + 1);
@@ -554,13 +691,13 @@ function move(discs: Mut[], events: TumbleEvent[], width: number, before: readon
       d.spin = 0;
     }
     // A disc that rests on the floor or another disc is no longer fresh.
-    if (d.fresh && (d.y + d.r >= T.jarHeight - 0.05 || contacts.some((c) => c.b && (c.a === d || c.b === d) && touching(c)))) d.fresh = false;
+    if (d.fresh && (d.y + d.r >= T.jarHeight - 0.05 || contacts.some((c) => (c.a === d || c.b === d) && touching(c)))) d.fresh = false;
   }
   return contacts.filter((c) => c.jn > 0).map((c) => ({ key: c.key, jn: c.jn, jt: c.jt * c.sign, jr: c.jr * c.sign }));
 }
 
 const touching = (c: Contact): boolean => {
-  if (!c.b) return false;
+  if (!c.b) return c.solid && c.gap <= 0.5;
   const reach = c.a.r + c.b.r;
   const dx = c.b.x - c.a.x;
   const dy = c.b.y - c.a.y;
@@ -607,7 +744,7 @@ export function stepTumble(state: TumbleState): TumbleStep {
   let pushes: readonly Push[] = [];
 
   if (!quiet) {
-    pushes = move(discs, events, config.jarWidth, state.pushes);
+    pushes = move(discs, events, config.jarWidth, config.obstacles ?? NO_OBSTACLES, state.pushes);
 
     // Merges: the first same-numbered touching pair of each disc, a disc at most once a step.
     const into = new Array<number>(discs.length).fill(-1);

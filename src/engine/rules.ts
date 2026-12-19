@@ -104,6 +104,17 @@ export const RULES = {
     openStages: 1,
     /** Steps after a drop before the next. */
     cooldownSteps: 36,
+    /** Where the held disc hangs above the jar and a thrown disc leaves from (a negative y: the jar's top is 0). */
+    holdY: -15,
+    /** A flat ceiling this far above the jar's top (a negative y) stops a disc that bounces or is thrown upward; the side walls reach up to it. */
+    ceilingY: -30,
+    /** A thrown disc leaves at up to this speed (jar units a second), under `maxSpeed` so it cannot pass through a wall or an obstacle; a throw slower than `throwMinSpeed` is a straight drop. */
+    throwMaxSpeed: 360,
+    throwMinSpeed: 12,
+    /** A throw's preview marks the disc's place every previewEvery steps for at most previewSteps steps, and stops previewAfterBounce marks after its first bounce. */
+    previewEvery: 4,
+    previewSteps: 96,
+    previewAfterBounce: 3,
     /** Steps a disc may stay over the danger line before the run ends. */
     graceSteps: 240,
     /** Most discs in the jar; a drop onto a full jar ends the run. */

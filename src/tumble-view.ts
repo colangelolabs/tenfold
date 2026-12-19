@@ -5,7 +5,7 @@
  * number is always drawn upright; marks on its rim turn with the disc.
  */
 import { CONFIG } from './config.ts';
-import { clampDropX, discRadius, dropAngle, type TumbleEvent, type TumbleState } from './engine/tumble.ts';
+import { clampDropX, discRadius, dropAngle, dropLanding, type Obstacle, type TumbleEvent, type TumbleState } from './engine/tumble.ts';
 import { RULES } from './engine/rules.ts';
 
 const JAR = RULES.tumble;
@@ -48,6 +48,13 @@ interface Ring {
 }
 
 const hueOf = (n: number): number => (n * HUE_STEP) % 360;
+
+/** What the player is aiming now: where the held disc hangs and, while a throw is stretched, the engine's preview of its path and the pull that makes it. */
+export interface AimView {
+  readonly x: number;
+  readonly path: readonly { readonly x: number; readonly y: number }[] | null;
+  readonly pull: { readonly from: { readonly x: number; readonly y: number }; readonly to: { readonly x: number; readonly y: number }; readonly power: number } | null;
+}
 
 export class TumbleView {
   private readonly canvas: HTMLCanvasElement;
@@ -114,10 +121,10 @@ export class TumbleView {
     this.shakeStart = -1e9;
   }
 
-  /** A pointer's x on the page as an x in the jar. */
-  worldX(clientX: number): number {
+  /** A pointer's place on the page as a place in the jar, in jar units. */
+  worldPoint(clientX: number, clientY: number): { readonly x: number; readonly y: number } {
     const box = this.canvas.getBoundingClientRect();
-    return (clientX - box.left - this.left) / this.scale;
+    return { x: (clientX - box.left - this.left) / this.scale, y: (clientY - box.top - this.top) / this.scale };
   }
 
   private px(x: number): number {
@@ -160,6 +167,30 @@ export class TumbleView {
         if (!this.reduced()) this.shakeStart = now;
       }
     }
+  }
+
+  /** A fixed obstacle as a thick rounded line, in a slate that no disc's hue shares. */
+  private obstacle(o: Obstacle): void {
+    const { ctx } = this;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(this.px(o.x1), this.py(o.y1));
+    ctx.lineTo(this.px(o.x2), this.py(o.y2));
+    ctx.strokeStyle = '#2a3552';
+    ctx.lineWidth = 2 * o.r * this.scale + 3;
+    ctx.stroke();
+    ctx.strokeStyle = '#7d8aa8';
+    ctx.lineWidth = 2 * o.r * this.scale - 1;
+    ctx.stroke();
+    ctx.strokeStyle = '#a6b1ca';
+    ctx.lineWidth = Math.max(1, o.r * this.scale * 0.5);
+    ctx.translate(0, -o.r * this.scale * 0.35);
+    ctx.beginPath();
+    ctx.moveTo(this.px(o.x1), this.py(o.y1));
+    ctx.lineTo(this.px(o.x2), this.py(o.y2));
+    ctx.stroke();
+    ctx.restore();
   }
 
   /** A disc of radius `r` (jar units) at (x, y) turned by `angle`, squashed by `squash` (from 0) along (nx, ny). Its number stays upright. */
@@ -225,8 +256,8 @@ export class TumbleView {
     return { amount: FX.squashMax * squash.force * (1 - t) * Math.cos(t * Math.PI * 1.5), nx: squash.nx, ny: squash.ny };
   }
 
-  /** Draws the jar. `aimX` is where the held disc hangs; `ready` is false during the drop cooldown. */
-  draw(state: TumbleState, aimX: number, ready: boolean, now: number): void {
+  /** Draws the jar. `aim` says where the held disc hangs and what throw is stretched; `ready` is false during the drop cooldown. */
+  draw(state: TumbleState, aim: AimView, ready: boolean, now: number): void {
     const { ctx, colors } = this;
     ctx.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
     ctx.clearRect(0, 0, this.width, this.height);
@@ -270,32 +301,53 @@ export class TumbleView {
       ctx.fillRect(jarLeft, jarTop, jarRight - jarLeft, lineY - jarTop);
     }
 
-    // The aim: a faint line down to where the held disc would land.
+    // The aim: a faint line down to where the held disc would land, or while a throw is stretched its path from the engine's preview and the pull that sets it.
     const holding = state.held > 0 && state.status === 'playing';
     if (holding) {
       const r = discRadius(state.held);
-      const x = clampDropX(this.jarWidth, state.held, aimX);
-      let landY = JAR.jarHeight - r;
-      for (const d of state.discs) {
-        const reach = r + d.r;
-        const dx = Math.abs(x - d.x);
-        if (dx < reach) landY = Math.min(landY, d.y - Math.sqrt(reach * reach - dx * dx));
-      }
+      const x = clampDropX(this.jarWidth, state.held, aim.x);
       ctx.save();
-      ctx.setLineDash([3, 6]);
-      ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
       ctx.strokeStyle = colors.text;
-      ctx.globalAlpha = ready ? 0.3 : 0.12;
-      ctx.beginPath();
-      ctx.moveTo(this.px(x), this.py(-FX.zoneHeight / 2));
-      ctx.lineTo(this.px(x), this.py(landY));
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.beginPath();
-      ctx.arc(this.px(x), this.py(landY), r * this.scale, 0, Math.PI * 2);
-      ctx.stroke();
+      if (aim.path && aim.pull) {
+        // The dots sit at equal times along the path, so a harder throw spaces them wider apart.
+        ctx.fillStyle = colors.text;
+        for (const [i, p] of aim.path.entries()) {
+          ctx.globalAlpha = (ready ? 0.9 : 0.3) * (1 - (0.55 * i) / aim.path.length);
+          ctx.beginPath();
+          ctx.arc(this.px(p.x), this.py(p.y), (2.2 + 1.4 * aim.pull.power) * Math.min(1.4, this.scale / 3), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        // The pull: a line from where the stretch began to the pointer, thicker and warmer the harder the throw.
+        ctx.globalAlpha = ready ? 0.85 : 0.3;
+        ctx.strokeStyle = colors.accent;
+        ctx.lineWidth = 2 + 4 * aim.pull.power;
+        ctx.beginPath();
+        ctx.moveTo(this.px(aim.pull.from.x), this.py(aim.pull.from.y));
+        ctx.lineTo(this.px(aim.pull.to.x), this.py(aim.pull.to.y));
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(this.px(aim.pull.from.x), this.py(aim.pull.from.y), 5, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        const landY = dropLanding(state, x);
+        ctx.setLineDash([3, 6]);
+        ctx.lineWidth = 2;
+        ctx.globalAlpha = ready ? 0.3 : 0.12;
+        ctx.beginPath();
+        ctx.moveTo(this.px(x), this.py(JAR.holdY));
+        ctx.lineTo(this.px(x), this.py(landY));
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.arc(this.px(x), this.py(landY), r * this.scale, 0, Math.PI * 2);
+        ctx.stroke();
+      }
       ctx.restore();
     }
+
+    // Obstacles: solid and slate, nothing like a disc.
+    for (const o of state.config.obstacles ?? []) this.obstacle(o);
 
     // Walls and floor.
     ctx.save();
@@ -305,17 +357,24 @@ export class TumbleView {
     ctx.strokeStyle = danger ? colors.danger : colors.muted;
     ctx.globalAlpha = danger ? 0.6 : 0.55;
     ctx.beginPath();
-    ctx.moveTo(jarLeft - 2.5, jarTop - 6);
+    const ceiling = this.py(JAR.ceilingY);
+    ctx.moveTo(jarLeft - 2.5, ceiling);
     ctx.lineTo(jarLeft - 2.5, jarBottom + 2.5);
     ctx.lineTo(jarRight + 2.5, jarBottom + 2.5);
-    ctx.lineTo(jarRight + 2.5, jarTop - 6);
+    ctx.lineTo(jarRight + 2.5, ceiling);
+    ctx.stroke();
+    ctx.lineWidth = 3;
+    ctx.globalAlpha *= 0.5;
+    ctx.beginPath();
+    ctx.moveTo(jarLeft - 2.5, ceiling);
+    ctx.lineTo(jarRight + 2.5, ceiling);
     ctx.stroke();
     ctx.restore();
 
     // What bursts and flies stays inside the jar and the strip above it.
     ctx.save();
     ctx.beginPath();
-    ctx.rect(jarLeft - 3, 0, jarRight - jarLeft + 6, jarBottom + 1);
+    ctx.rect(jarLeft - 3, ceiling, jarRight - jarLeft + 6, jarBottom + 1 - ceiling);
     ctx.clip();
 
     // A fusing 10 shows what it will take with it.
@@ -361,6 +420,10 @@ export class TumbleView {
         ctx.fill();
         ctx.restore();
       } else {
+        const speed = Math.sqrt(d.vx * d.vx + d.vy * d.vy);
+        if (speed >= FX.trailSpeed && !this.reduced()) {
+          for (const k of [2, 1]) this.disc(d.x - d.vx * 0.011 * k, d.y - d.vy * 0.011 * k, d.n, d.r, d.angle, 0.16 * (3 - k));
+        }
         this.disc(d.x, d.y, d.n, d.r, d.angle, 1, false, squash);
       }
       if (flashed !== undefined && now - flashed < FX.flashMs) {
@@ -430,8 +493,8 @@ export class TumbleView {
 
     // The held disc, above the jar.
     if (holding) {
-      const x = clampDropX(this.jarWidth, state.held, aimX);
-      this.disc(x, -FX.zoneHeight / 2, state.held, discRadius(state.held), dropAngle(state.drops), ready ? 1 : 0.4, !ready);
+      const x = clampDropX(this.jarWidth, state.held, aim.x);
+      this.disc(x, JAR.holdY, state.held, discRadius(state.held), dropAngle(state.drops), ready ? 1 : 0.4, !ready);
     }
   }
 }

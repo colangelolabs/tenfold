@@ -218,6 +218,17 @@ button:focus-visible,
   grid-template-columns: repeat(4, 1fr);
 }
 
+.trick-grid {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.subhead {
+  width: 100%;
+  margin: 8px 0 0;
+  font-size: 1.05rem;
+  color: var(--muted);
+}
+
 #endless {
   display: flex;
   flex-direction: column;
