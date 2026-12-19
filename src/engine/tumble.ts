@@ -1,10 +1,12 @@
 /**
- * Tumble: numbered discs drop into a jar, bounce and settle, and two equal discs
- * that touch merge into the next number. A merge can knock others together, a
- * made 10 bursts, and the run ends when the pile stays over the danger line. A
- * stage adds a goal (make a number some times) and a budget of discs. Pure and
- * fixed-step: a seed, a config and the drops made at given steps always give
- * the same run. Only plain arithmetic and `Math.sqrt` feed the state.
+ * Tumble: numbered discs drop into a jar, bounce, roll and settle, and two equal
+ * discs that touch merge into the next number, which swells to its size and
+ * pushes its neighbours out of the way. A made 10 bursts, and the run ends when
+ * the pile stays over the danger line. A stage adds a goal (make a number some
+ * times) and a budget of discs. Pure and fixed-step: a seed, a config and the
+ * drops made at given steps always give the same run. Only plain arithmetic and
+ * `Math.sqrt` feed the state; a disc's angle is added to and wrapped by
+ * subtraction, never read through a trigonometric function.
  */
 import { step as rngStep } from './rng.ts';
 import { RULES } from './rules.ts';
@@ -12,15 +14,16 @@ import { RULES } from './rules.ts';
 const T = RULES.tumble;
 const DT = T.stepSeconds;
 const TOP = RULES.target;
+const TAU = 2 * Math.PI;
 /** Candidate contacts reach this far, so two discs at top speed cannot pass through each other in one step. */
 const SKIN = 2 * T.maxSpeed * DT + 0.5;
 const SLOP = 0.01;
 /** Discs this close count as touching. */
 const TOUCH = 0.05;
-/** A position correction smaller than this does not keep a disc awake. */
+/** A disc that ends a step less than this from where it began does not count as moving, so a pile wedged tight between walls and other discs still sleeps. */
 const SHIFT = 0.04;
 /** Discs still overlapping more than this after the position passes stay awake, so the next step keeps pushing them apart. */
-const TOLERANCE = 0.15;
+const TOLERANCE = 0.3;
 
 /** The number to make by merging, and how many times. */
 export interface TumbleGoal {
@@ -63,7 +66,13 @@ export interface Disc {
   readonly y: number;
   readonly vx: number;
   readonly vy: number;
-  /** Steps in a row spent slow; at `sleepSteps` the disc is asleep and does not move until woken. */
+  /** The disc's radius now: `discRadius(n)` once grown, smaller for a disc that was just made and still swells. */
+  readonly r: number;
+  /** Turn from where it started, in radians within one half turn either way; positive turns clockwise on screen. */
+  readonly angle: number;
+  /** Turn rate in radians a second. */
+  readonly spin: number;
+  /** Steps in a row spent slow and still; at `sleepSteps` the disc is asleep and does not move until woken. */
   readonly calm: number;
   /** Steps left before a 10 bursts; -1 for a disc that is not one. */
   readonly fuse: number;
@@ -76,6 +85,14 @@ export interface RestMark {
   readonly id: number;
   readonly x: number;
   readonly y: number;
+}
+
+/** The impulses of one contact, found by the pair of discs (or the disc and the wall) it joins. */
+export interface Push {
+  readonly key: number;
+  readonly jn: number;
+  readonly jt: number;
+  readonly jr: number;
 }
 
 export interface TumbleState {
@@ -111,6 +128,8 @@ export interface TumbleState {
   readonly restSince: number;
   /** The discs' positions when the wait began; empty while the stage is not waiting. */
   readonly restMarks: readonly RestMark[];
+  /** What each contact pushed with last step, so a pile's weight carries over from one step to the next instead of being found again from nothing; empty while every disc sleeps. */
+  readonly pushes: readonly Push[];
   /** `won` keeps stepping so a made 10 can burst; the two losses end the stepping. */
   readonly status: TumbleStatus;
 }
@@ -118,7 +137,8 @@ export interface TumbleState {
 export type TumbleEvent =
   | { readonly kind: 'merge'; readonly id: number; readonly n: number; readonly x: number; readonly y: number; readonly chain: number; readonly points: number }
   | { readonly kind: 'burst'; readonly x: number; readonly y: number; readonly cleared: readonly { readonly n: number; readonly x: number; readonly y: number }[]; readonly points: number }
-  | { readonly kind: 'hit'; readonly speed: number; readonly x: number; readonly y: number }
+  /** The hardest impact of a step at least `hitSpeed` fast: discs `id` and `other` (null for a wall) meet along (nx, ny), pointing from `id` toward the other. */
+  | { readonly kind: 'hit'; readonly speed: number; readonly x: number; readonly y: number; readonly id: number; readonly other: number | null; readonly nx: number; readonly ny: number }
   | { readonly kind: 'danger'; readonly on: boolean };
 
 export interface TumbleStep {
@@ -141,13 +161,26 @@ interface Contact {
   readonly ia: number;
   readonly ib: number;
   readonly w: number;
-  /** Radii added, for the position pass. */
-  readonly reach: number;
+  /** Where the contact sits on the discs' height, to order the solver's sweeps. */
+  readonly height: number;
+  /** Names the contact from one step to the next; `sign` is -1 when a has the higher id, which turns the sideways impulses around. */
+  readonly key: number;
+  readonly sign: number;
+  /** Radius that sets how much a rolling disc resists turning on this contact. */
+  readonly lever: number;
   jn: number;
   jt: number;
+  jr: number;
 }
 
 export const discRadius = (n: number): number => T.radii[n - 1];
+/** A contact's name: the lower id times a ceiling above any id plus the higher id, or for a wall the disc's id times it minus the wall's number (1 to 3). */
+const pushKey = (low: number, high: number): number => low * 2 ** 26 + high;
+/** How much a disc swells in one step while it grows to its number's radius. */
+const swell = (n: number): number => (n > 1 ? (T.radii[n - 1] - T.growFrom * T.radii[n - 2]) / T.growSteps : 0);
+const isGrowing = (d: Disc): boolean => d.r < discRadius(d.n);
+/** A disc's mass is its full area, whatever it has grown to so far, so a swelling disc pushes like the disc it becomes. */
+const inverseMass = (n: number): number => 1 / (discRadius(n) * discRadius(n));
 
 /** The x a disc of number `n` can be dropped at nearest to `x`: it must fit between the walls of a jar `jarWidth` wide. */
 export function clampDropX(jarWidth: number, n: number, x: number): number {
@@ -156,6 +189,8 @@ export function clampDropX(jarWidth: number, n: number, x: number): number {
 }
 
 const isAsleep = (d: Disc): boolean => d.calm >= T.sleepSteps;
+/** Whether a disc's centre and its rim are both slower than `sleepSpeed`. */
+const isSlow = (d: Disc): boolean => d.vx * d.vx + d.vy * d.vy <= T.sleepSpeed * T.sleepSpeed && Math.abs(d.spin) * d.r <= T.sleepSpeed;
 /** Most steps a starting pile gets to come to rest. */
 const START_REST_LIMIT = 1200;
 
@@ -201,6 +236,7 @@ export function startTumble(seed: number, config: TumbleConfig = ENDLESS): Tumbl
     nextId: 1,
     restSince: 0,
     restMarks: [],
+    pushes: [],
     status: 'playing',
   };
   return config.start.length === 0 ? fresh : withStartDiscs(fresh);
@@ -243,7 +279,7 @@ export function dropDisc(state: TumbleState, x: number): TumbleState {
   if (state.discs.length >= T.maxDiscs) return { ...state, status: 'overflow' };
   const { budget, dropWeights, jarWidth } = state.config;
   const r = discRadius(state.held);
-  const dropped: Disc = { id: state.nextId, n: state.held, x: clampDropX(jarWidth, state.held, x), y: -r, vx: 0, vy: 0, calm: 0, fuse: -1, fresh: true };
+  const dropped: Disc = { id: state.nextId, n: state.held, x: clampDropX(jarWidth, state.held, x), y: -r, vx: 0, vy: 0, r, angle: (state.nextId * 2.4) % TAU - Math.PI, spin: 0, calm: 0, fuse: -1, fresh: true };
   const dealt = budget === null || state.drops + 3 < budget;
   const upcoming = dealt ? draw(state.rng, dropWeights) : { n: 0, rng: state.rng };
   return {
@@ -273,30 +309,46 @@ function speculative(gap: number, vn: number, bounce: boolean): number {
   return bounce ? -T.restitution * vn : 0;
 }
 
+interface Hit {
+  speed: number;
+  x: number;
+  y: number;
+  id: number;
+  other: number | null;
+  nx: number;
+  ny: number;
+}
+
 /** The contacts of awake discs with each other, asleep neighbours and the walls. */
-function contactsOf(discs: Mut[], hits: { speed: number; x: number; y: number }, width: number): Contact[] {
+function contactsOf(discs: Mut[], hits: Hit, width: number): Contact[] {
   const found: Contact[] = [];
-  const noteHit = (speed: number, x: number, y: number): void => {
+  const noteHit = (speed: number, x: number, y: number, a: Mut, b: Mut | null, nx: number, ny: number): void => {
     if (speed > hits.speed) {
       hits.speed = speed;
       hits.x = x;
       hits.y = y;
+      hits.id = a.id;
+      hits.other = b ? b.id : null;
+      hits.nx = nx;
+      hits.ny = ny;
     }
   };
   for (let i = 0; i < discs.length; i++) {
     const a = discs[i];
-    const ra = discRadius(a.n);
-    const ia = 1 / (ra * ra);
+    const ra = a.r;
     const awakeA = !isAsleep(a);
+    const ia = awakeA ? inverseMass(a.n) : 0;
     for (let j = i + 1; j < discs.length; j++) {
       const b = discs[j];
+      // Two sleepers do not meet, and a sleeper meets an awake disc as a wall does until it is woken.
+      const awakeB = !isAsleep(b);
+      if (!awakeA && !awakeB) continue;
       const dx = b.x - a.x;
       const dy = b.y - a.y;
-      const rb = discRadius(b.n);
+      const rb = b.r;
       const reach = ra + rb;
+      const limit = reach + SKIN;
       const d2 = dx * dx + dy * dy;
-      // Two sleepers matter only once pushed into each other.
-      const limit = !awakeA && isAsleep(b) ? reach - TOLERANCE : reach + SKIN;
       if (d2 >= limit * limit) continue;
       const d = Math.sqrt(d2);
       const nx = d > 1e-9 ? dx / d : 0;
@@ -304,10 +356,10 @@ function contactsOf(discs: Mut[], hits: { speed: number; x: number; y: number },
       const gap = d - reach;
       const vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
       if (gap > NEAR && gap > -vn * DT * 1.5) continue;
-      if (gap <= 0.5 && -vn >= T.hitSpeed) noteHit(-vn, a.x + dx / 2, a.y + dy / 2);
-      const ib = 1 / (rb * rb);
+      if (gap <= 0.5 && -vn >= T.hitSpeed) noteHit(-vn, a.x + dx / 2, a.y + dy / 2, a, b, nx, ny);
+      const ib = awakeB ? inverseMass(b.n) : 0;
       const bounce = gap <= TOUCH && vn < -T.bounceMinSpeed;
-      found.push({ a, b, nx, ny, minVn: speculative(gap, vn, bounce), ia, ib, w: ia + ib, reach, jn: 0, jt: 0 });
+      found.push({ a, b, nx, ny, minVn: speculative(gap, vn, bounce), ia, ib, w: ia + ib, height: a.y + dy / 2, key: pushKey(Math.min(a.id, b.id), Math.max(a.id, b.id)), sign: a.id < b.id ? 1 : -1, lever: (ra * rb) / reach, jn: 0, jt: 0, jr: 0 });
     }
     if (!awakeA) continue;
     const walls: readonly [number, number, number][] = [
@@ -315,53 +367,85 @@ function contactsOf(discs: Mut[], hits: { speed: number; x: number; y: number },
       [1, 0, width - a.x - ra],
       [0, 1, T.jarHeight - a.y - ra],
     ];
-    for (const [nx, ny, gap] of walls) {
+    for (const [wall, [nx, ny, gap]] of walls.entries()) {
       const vn = -(a.vx * nx + a.vy * ny);
       if (gap > NEAR && gap > -vn * DT * 1.5) continue;
       const bounce = gap <= TOUCH && vn < -T.bounceMinSpeed;
-      if (gap <= 0.5 && -vn >= T.hitSpeed) noteHit(-vn, a.x + nx * ra, a.y + ny * ra);
-      found.push({ a, b: null, nx, ny, minVn: speculative(gap, vn, bounce), ia, ib: 0, w: ia, reach: ra, jn: 0, jt: 0 });
+      if (gap <= 0.5 && -vn >= T.hitSpeed) noteHit(-vn, a.x + nx * ra, a.y + ny * ra, a, null, nx, ny);
+      found.push({ a, b: null, nx, ny, minVn: speculative(gap, vn, bounce), ia, ib: 0, w: ia, height: a.y + ny * ra, key: pushKey(a.id, -wall - 1), sign: 1, lever: ra, jn: 0, jt: 0, jr: 0 });
     }
   }
   return found;
 }
 
-/** Applies the contacts' normal and friction impulses a few times over. */
+/** Applies a normal, a sideways and a rolling impulse of a contact to its discs; the sideways one turns them too. */
+function applyImpulses(c: Contact, dn: number, dt: number, dr: number): void {
+  const { a, b, nx, ny, ia, ib } = c;
+  a.vx += dt * ny * ia - dn * nx * ia;
+  a.vy += -dt * nx * ia - dn * ny * ia;
+  a.spin -= (2 * dt * ia) / a.r + dr * ((2 * ia) / (a.r * a.r));
+  if (b) {
+    b.vx += dn * nx * ib - dt * ny * ib;
+    b.vy += dn * ny * ib + dt * nx * ib;
+    b.spin += -(2 * dt * ib) / b.r + dr * ((2 * ib) / (b.r * b.r));
+  }
+}
+
+/** Gives each contact the impulses it had last step, so a pile's weight does not have to be found again every step. */
+function warmStart(contacts: readonly Contact[], before: readonly Push[]): void {
+  if (before.length === 0) return;
+  const byKey = new Map(before.map((p) => [p.key, p]));
+  for (const c of contacts) {
+    const last = byKey.get(c.key);
+    if (!last || c.minVn > 0) continue;
+    c.jn = last.jn;
+    c.jt = last.jt * c.sign;
+    c.jr = last.jr * c.sign;
+    applyImpulses(c, c.jn, c.jt, c.jr);
+  }
+}
+
+/**
+ * Applies the contacts' impulses a few times over, sweeping from the floor up and back down so a
+ * tall pile's weight reaches the floor in one pass. Each contact pushes the discs apart along its
+ * normal, then turns sliding at the touching point into spin (a solid disc takes three times the
+ * mass's share of the push, the rest going to its turn) up to what friction allows, then slows the
+ * discs' turning relative to each other up to what rolling resistance allows.
+ */
 function solveVelocities(contacts: readonly Contact[]): void {
+  const order = [...contacts].sort((p, q) => q.height - p.height);
   for (let pass = 0; pass < T.velocityPasses; pass++) {
-    for (const c of contacts) {
+    for (let k = 0; k < order.length; k++) {
+      const c = order[pass % 2 === 0 ? k : order.length - 1 - k];
       const { a, b, nx, ny, ia, ib, w } = c;
       const vn = ((b ? b.vx : 0) - a.vx) * nx + ((b ? b.vy : 0) - a.vy) * ny;
       const next = Math.max(0, c.jn + (c.minVn - vn) / w);
       const dn = next - c.jn;
       c.jn = next;
-      a.vx -= dn * nx * ia;
-      a.vy -= dn * ny * ia;
-      if (b) {
-        b.vx += dn * nx * ib;
-        b.vy += dn * ny * ib;
-      }
-      const vt = ((b ? b.vx : 0) - a.vx) * -ny + ((b ? b.vy : 0) - a.vy) * nx;
+      applyImpulses(c, dn, 0, 0);
+      const vt = ((b ? b.vx : 0) - a.vx) * -ny + ((b ? b.vy : 0) - a.vy) * nx - (b ? b.spin * b.r : 0) - a.spin * a.r;
       const limit = T.friction * c.jn;
-      const nextT = Math.min(limit, Math.max(-limit, c.jt - vt / w));
+      const nextT = Math.min(limit, Math.max(-limit, c.jt - vt / (3 * w)));
       const dt = nextT - c.jt;
       c.jt = nextT;
-      a.vx += dt * ny * ia;
-      a.vy -= dt * nx * ia;
-      if (b) {
-        b.vx -= dt * ny * ib;
-        b.vy += dt * nx * ib;
-      }
+      applyImpulses(c, 0, dt, 0);
+      const bound = T.rollResistance * c.lever * c.jn;
+      const turn = (2 * ia) / (a.r * a.r) + (b ? (2 * ib) / (b.r * b.r) : 0);
+      const nextR = Math.min(bound, Math.max(-bound, c.jr - ((b ? b.spin : 0) - a.spin) / turn));
+      const dr = nextR - c.jr;
+      c.jr = nextR;
+      applyImpulses(c, 0, 0, dr);
     }
   }
 }
 
-/** Pushes overlapping discs apart and keeps every disc inside the jar; returns the discs that moved or still overlap, which must not fall asleep yet. */
+/** Pushes overlapping discs apart and keeps every disc inside the jar; returns the discs that still overlap deeply, which must not fall asleep yet. */
 function solvePositions(discs: readonly Mut[], contacts: readonly Contact[], width: number): Set<Mut> {
-  const shifted = new Set<Mut>();
+  const deep = new Set<Mut>();
   for (let pass = 0; pass < T.positionPasses; pass++) {
-    for (const { a, b, reach, ia, w } of contacts) {
+    for (const { a, b, ia, w } of contacts) {
       if (!b) continue;
+      const reach = a.r + b.r;
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const d2 = dx * dx + dy * dy;
@@ -372,30 +456,47 @@ function solvePositions(discs: readonly Mut[], contacts: readonly Contact[], wid
       const nx = d > 1e-9 ? dx / d : 0;
       const ny = d > 1e-9 ? dy / d : 1;
       const shareA = ia / w;
-      if (overlap > SHIFT) shifted.add(a).add(b);
       a.x -= nx * overlap * shareA;
       a.y -= ny * overlap * shareA;
       b.x += nx * overlap * (1 - shareA);
       b.y += ny * overlap * (1 - shareA);
     }
     for (const d of discs) {
-      const r = discRadius(d.n);
-      if (d.x < r) d.x = r;
-      else if (d.x > width - r) d.x = width - r;
-      if (d.y > T.jarHeight - r) d.y = T.jarHeight - r;
+      if (d.x < d.r) d.x = d.r;
+      else if (d.x > width - d.r) d.x = width - d.r;
+      if (d.y > T.jarHeight - d.r) d.y = T.jarHeight - d.r;
     }
   }
-  for (const { a, b, reach } of contacts) {
+  for (const { a, b } of contacts) {
     if (!b) continue;
     const dx = b.x - a.x;
     const dy = b.y - a.y;
-    if (dx * dx + dy * dy < (reach - TOLERANCE) * (reach - TOLERANCE)) shifted.add(a).add(b);
+    const reach = a.r + b.r - TOLERANCE;
+    if (dx * dx + dy * dy < reach * reach) deep.add(a).add(b);
   }
-  return shifted;
+  return deep;
 }
 
-/** Gravity, contacts, movement and sleep for one step; reports the hardest hit. */
-function move(discs: Mut[], events: TumbleEvent[], width: number): void {
+/** Wakes a sleeper that a disc faster than `wakeSpeed` or one that is swelling is about to touch. */
+function wakeSleepersTouched(discs: readonly Mut[]): void {
+  const fast = T.wakeSpeed * T.wakeSpeed;
+  for (let i = 0; i < discs.length; i++) {
+    const a = discs[i];
+    for (let j = i + 1; j < discs.length; j++) {
+      const b = discs[j];
+      if (isAsleep(a) === isAsleep(b)) continue;
+      const [sleeper, mover] = isAsleep(a) ? [a, b] : [b, a];
+      if (mover.vx * mover.vx + mover.vy * mover.vy <= fast && !isGrowing(mover)) continue;
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const reach = a.r + b.r + SKIN;
+      if (dx * dx + dy * dy < reach * reach) sleeper.calm = 0;
+    }
+  }
+}
+
+/** Gravity, contacts, movement, growth and sleep for one step; reports the hardest hit and returns what the contacts pushed with. */
+function move(discs: Mut[], events: TumbleEvent[], width: number, before: readonly Push[]): Push[] {
   const keep = 1 - T.damping * DT;
   for (const d of discs) {
     if (isAsleep(d)) continue;
@@ -408,51 +509,53 @@ function move(discs: Mut[], events: TumbleEvent[], width: number): void {
       d.vy = (d.vy / speed) * T.maxSpeed;
     }
   }
-  const hits = { speed: 0, x: 0, y: 0 };
+  wakeSleepersTouched(discs);
+  const started = discs.map((d) => ({ x: d.x, y: d.y }));
+  const hits: Hit = { speed: 0, x: 0, y: 0, id: 0, other: null, nx: 0, ny: 0 };
   const contacts = contactsOf(discs, hits, width);
+  warmStart(contacts, before);
   solveVelocities(contacts);
-  if (hits.speed > 0) events.push({ kind: 'hit', speed: hits.speed, x: hits.x, y: hits.y });
-  const fast = T.wakeSpeed * T.wakeSpeed;
-  for (const { a, b } of contacts) {
-    if (!b) continue;
-    if (isAsleep(a) && !isAsleep(b) && b.vx * b.vx + b.vy * b.vy > fast) a.calm = 0;
-    else if (isAsleep(b) && !isAsleep(a) && a.vx * a.vx + a.vy * a.vy > fast) b.calm = 0;
-  }
+  if (hits.speed > 0) events.push({ kind: 'hit', speed: hits.speed, x: hits.x, y: hits.y, id: hits.id, other: hits.other, nx: hits.nx, ny: hits.ny });
   for (const d of discs) {
     d.x += d.vx * DT;
     d.y += d.vy * DT;
+    d.angle += d.spin * DT;
+    if (d.angle > Math.PI) d.angle -= TAU;
+    else if (d.angle < -Math.PI) d.angle += TAU;
+    if (isGrowing(d)) d.r = d.r + swell(d.n) > discRadius(d.n) - 1e-9 ? discRadius(d.n) : d.r + swell(d.n);
   }
-  const shifted = solvePositions(discs, contacts, width);
-  const slow = T.sleepSpeed * T.sleepSpeed;
-  for (const d of discs) {
-    if (d.vx * d.vx + d.vy * d.vy > slow || shifted.has(d)) d.calm = 0;
+  const deep = solvePositions(discs, contacts, width);
+  for (const [i, d] of discs.entries()) {
+    if (!isSlow(d) || deep.has(d) || isGrowing(d) || (d.x - started[i].x) ** 2 + (d.y - started[i].y) ** 2 > SHIFT * SHIFT) d.calm = 0;
     else d.calm = Math.min(T.sleepSteps, d.calm + 1);
     if (isAsleep(d)) {
       d.vx = 0;
       d.vy = 0;
+      d.spin = 0;
     }
     // A disc that rests on the floor or another disc is no longer fresh.
-    if (d.fresh && (d.y + discRadius(d.n) >= T.jarHeight - 0.05 || contacts.some((c) => c.b && (c.a === d || c.b === d) && touching(c)))) d.fresh = false;
+    if (d.fresh && (d.y + d.r >= T.jarHeight - 0.05 || contacts.some((c) => c.b && (c.a === d || c.b === d) && touching(c)))) d.fresh = false;
   }
+  return contacts.filter((c) => c.jn > 0).map((c) => ({ key: c.key, jn: c.jn, jt: c.jt * c.sign, jr: c.jr * c.sign }));
 }
 
 const touching = (c: Contact): boolean => {
   if (!c.b) return false;
-  const reach = discRadius(c.a.n) + discRadius(c.b.n);
+  const reach = c.a.r + c.b.r;
   const dx = c.b.x - c.a.x;
   const dy = c.b.y - c.a.y;
   const limit = reach + 0.5;
   return dx * dx + dy * dy <= limit * limit;
 };
 
-/** Pushes the discs within `range` beyond `from` outward from (x, y), hardest at `from`, and wakes every disc. */
+/** Pushes the discs within `range` beyond `from` outward from (x, y), hardest at `from`, and wakes every disc: a burst's shove. */
 function shove(discs: readonly Mut[], x: number, y: number, from: number, range: number, power: number): void {
   for (const d of discs) {
     d.calm = 0;
     const dx = d.x - x;
     const dy = d.y - y;
     const dist = Math.sqrt(dx * dx + dy * dy);
-    const edge = dist - from - discRadius(d.n);
+    const edge = dist - from - d.r;
     if (dist < 1e-9 || edge >= range) continue;
     const push = power * (1 - Math.max(0, edge) / range);
     d.vx += (dx / dist) * push;
@@ -481,9 +584,10 @@ export function stepTumble(state: TumbleState): TumbleStep {
   let { score, tens, made, highest, chain, longestChain, chainStep, nextId } = state;
   if (chain > 0 && steps - chainStep > T.chainWindow) chain = 0;
   const quiet = resting || discs.every(isAsleep);
+  let pushes: readonly Push[] = [];
 
   if (!quiet) {
-    move(discs, events, config.jarWidth);
+    pushes = move(discs, events, config.jarWidth, state.pushes);
 
     // Merges: the first same-numbered touching pair of each disc, a disc at most once a step.
     const into = new Array<number>(discs.length).fill(-1);
@@ -494,7 +598,7 @@ export function stepTumble(state: TumbleState): TumbleStep {
       for (let j = i + 1; j < discs.length; j++) {
         const b = discs[j];
         if (taken[j] || b.n !== a.n) continue;
-        const reach = 2 * discRadius(a.n) + T.mergeGap;
+        const reach = a.r + b.r + T.mergeGap;
         const dx = b.x - a.x;
         const dy = b.y - a.y;
         if (dx * dx + dy * dy > reach * reach) continue;
@@ -526,7 +630,8 @@ export function stepTumble(state: TumbleState): TumbleStep {
         const points = T.mergeScore[n - 1] * chain;
         score += points;
         highest = Math.max(highest, n);
-        const r = discRadius(n);
+        // It starts smaller than the smaller parent, so it overlaps nothing where the parents sat, and swells from there, pushing its neighbours out.
+        const r = T.growFrom * Math.min(a.r, b.r);
         const joined: Mut = {
           id: nextId++,
           n,
@@ -534,13 +639,17 @@ export function stepTumble(state: TumbleState): TumbleStep {
           y: Math.min(T.jarHeight - r, (a.y + b.y) / 2),
           vx: (a.vx * ma + b.vx * mb) / (ma + mb),
           vy: (a.vy * ma + b.vy * mb) / (ma + mb),
+          r,
+          angle: a.angle,
+          spin: (a.spin * ma + b.spin * mb) / (ma + mb),
           calm: 0,
           fuse: n === TOP ? T.fuseSteps : -1,
           fresh: a.fresh || b.fresh,
         };
         merged.push(joined);
         events.push({ kind: 'merge', id: joined.id, n, x: joined.x, y: joined.y, chain, points });
-        shove(discs, joined.x, joined.y, discRadius(n), T.mergePushRange, T.mergePush);
+        // The parents held things up, so the whole pile wakes to settle again.
+        for (const d of discs) d.calm = 0;
       }
       discs = merged;
     }
@@ -573,7 +682,7 @@ export function stepTumble(state: TumbleState): TumbleStep {
 
   // A won run cannot overflow. A stage with no discs left is lost once the pile is at rest with nothing burning, unless it rests over the line, which overflows.
   // A pile that never quite sleeps is at rest once `restSteps` pass with no disc more than `restShift` from where the wait began, and always `restLimitSteps` after the last drop.
-  const inDanger = status === 'playing' && discs.some((d) => !d.fresh && d.y - discRadius(d.n) < config.dangerY);
+  const inDanger = status === 'playing' && discs.some((d) => !d.fresh && d.y - d.r < config.dangerY);
   const dangerSteps = inDanger ? state.dangerSteps + 1 : 0;
   if (inDanger !== state.dangerSteps > 0) events.push({ kind: 'danger', on: inDanger });
   let { restSince, restMarks } = state;
@@ -600,6 +709,7 @@ export function stepTumble(state: TumbleState): TumbleStep {
       nextId,
       restSince,
       restMarks,
+      pushes,
       steps,
       cooldown: Math.max(0, state.cooldown - 1),
       dangerSteps,

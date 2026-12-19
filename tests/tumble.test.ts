@@ -21,7 +21,7 @@ import {
 
 const JAR = RULES.tumble;
 
-const disc = (id: number, n: number, x: number, y: number, extra: Partial<Disc> = {}): Disc => ({ id, n, x, y, vx: 0, vy: 0, calm: 0, fuse: -1, fresh: false, ...extra });
+const disc = (id: number, n: number, x: number, y: number, extra: Partial<Disc> = {}): Disc => ({ id, n, x, y, vx: 0, vy: 0, r: discRadius(n), angle: 0, spin: 0, calm: 0, fuse: -1, fresh: false, ...extra });
 const floorY = (n: number): number => JAR.jarHeight - discRadius(n);
 const withDiscs = (discs: Disc[], extra: Partial<TumbleState> = {}, config: TumbleConfig = ENDLESS): TumbleState => ({ ...startTumble(1, config), discs, nextId: 1000, ...extra });
 /** A stage's rules around its goal and budget, on the endless jar. */
@@ -42,9 +42,9 @@ function playRandom(seed: number, drops: number, gap: number, each?: (state: Tum
   return state;
 }
 
-const overlap = (a: Disc, b: Disc): number => discRadius(a.n) + discRadius(b.n) - Math.hypot(a.x - b.x, a.y - b.y);
+const overlap = (a: Disc, b: Disc): number => a.r + b.r - Math.hypot(a.x - b.x, a.y - b.y);
 const inside = (d: Disc): boolean => {
-  const r = discRadius(d.n);
+  const r = d.r;
   return d.x >= r - 1e-6 && d.x <= JAR.jarWidth - r + 1e-6 && d.y <= JAR.jarHeight - r + 1e-6;
 };
 
@@ -145,12 +145,87 @@ describe('merging', () => {
     expect(advance(state, JAR.chainWindow + 5).state.chain).toBe(0);
   });
 
-  it('shoves the discs near a merge', () => {
+  it('wakes every sleeping disc, so a pile that lost its support settles again', () => {
     const r = discRadius(2);
-    const start = withDiscs([disc(1, 2, 40, floorY(2)), disc(2, 2, 40 + 2 * r, floorY(2)), disc(3, 6, 40 + 2 * r + 25, floorY(6), { calm: JAR.sleepSteps })]);
-    const { state } = stepTumble(start);
-    const bystander = state.discs.find((d) => d.n === 6);
-    expect(bystander?.vx).toBeGreaterThan(5);
+    const start = withDiscs([disc(1, 2, 40, floorY(2)), disc(2, 2, 40 + 2 * r, floorY(2)), disc(3, 6, 90, floorY(6), { calm: JAR.sleepSteps })]);
+    expect(stepTumble(start).state.discs.find((d) => d.n === 6)?.calm).toBe(0);
+  });
+});
+
+describe('a merged disc', () => {
+  const pair = (n: number, x = 40): Disc[] => [disc(1, n, x, floorY(n)), disc(2, n, x + 2 * discRadius(n), floorY(n))];
+  const merged = (state: TumbleState): Disc => state.discs.find((d) => d.id >= 1000) as Disc;
+
+  it('starts no bigger than its parents and swells to its number\'s radius over the growth steps, never shrinking on the way', () => {
+    for (const n of [1, 4, 9]) {
+      let state = stepTumble(withDiscs(pair(n))).state;
+      expect(merged(state).n).toBe(n + 1);
+      expect(merged(state).r).toBeLessThanOrEqual(discRadius(n));
+      expect(merged(state).r).toBeLessThan(discRadius(n + 1));
+      let last = merged(state).r;
+      for (let i = 0; i < JAR.growSteps; i++) {
+        state = stepTumble(state).state;
+        expect(merged(state).r).toBeGreaterThanOrEqual(last);
+        last = merged(state).r;
+      }
+      expect(merged(state).r).toBe(discRadius(n + 1));
+    }
+  });
+
+  it('pushes the disc resting in the valley above it out as it swells, and ends touching rather than overlapping it', () => {
+    const r1 = discRadius(4);
+    const valley = floorY(4) - Math.sqrt((r1 + discRadius(2)) ** 2 - r1 ** 2);
+    const start = withDiscs([...pair(4), disc(3, 2, 40 + r1, valley)]);
+    let state = stepTumble(start).state;
+    const top = (): Disc => state.discs.find((d) => d.n === 2) as Disc;
+    const before = top().y;
+    state = advance(state, JAR.growSteps + 6).state;
+    expect(top().y).toBeLessThan(before - 0.3);
+    expect(overlap(merged(state), top())).toBeLessThan(0.3);
+  });
+
+  it('stays inside the jar and clear of its neighbours as it swells against a wall, the floor and a full row', () => {
+    const faults: string[] = [];
+    const watch = (label: string, state: TumbleState): void => {
+      for (const d of state.discs) if (!inside(d)) faults.push(`${label}: disc ${d.id} outside at ${d.x},${d.y}`);
+      for (const [i, a] of state.discs.entries()) for (const b of state.discs.slice(i + 1)) if (overlap(a, b) > 0.6) faults.push(`${label}: ${a.id} and ${b.id} overlap by ${overlap(a, b)}`);
+    };
+    // Against the left wall: the pair is stacked in the corner, so the merged disc is born touching it.
+    const r6 = discRadius(6);
+    const wall = withDiscs([disc(1, 6, r6, floorY(6)), disc(2, 6, r6, floorY(6) - 2 * r6)]);
+    // On the floor: side by side, and a ceiling of discs resting on them.
+    const r5 = discRadius(5);
+    const floor = withDiscs([...pair(5, 30), disc(3, 7, 30 + r5, floorY(5) - 25, { calm: JAR.sleepSteps }), disc(4, 6, 80, floorY(6), { calm: JAR.sleepSteps })]);
+    // In a full row: the floor from wall to wall, with the pair on top of it.
+    const r3 = discRadius(3);
+    const gap = (JAR.jarWidth - 2 * r3) / 5;
+    const row: Disc[] = Array.from({ length: 6 }, (_, i) => disc(1 + i, 3, r3 + i * gap, floorY(3), { calm: JAR.sleepSteps }));
+    const nest = floorY(3) - Math.sqrt((r3 + discRadius(4)) ** 2 - (gap / 2) ** 2);
+    const full = withDiscs([...row, disc(20, 4, r3 + 1.5 * gap, nest), disc(21, 4, r3 + 2.5 * gap, nest)]);
+    for (const [label, start] of [['wall', wall], ['floor', floor], ['row', full]] as const) {
+      let state = start;
+      for (let i = 0; i < 90; i++) {
+        state = stepTumble(state).state;
+        watch(`${label} step ${i}`, state);
+      }
+      expect([label, state.discs.some((d) => d.n > 3 && d.id >= 1000)]).toEqual([label, true]);
+    }
+    expect(faults).toEqual([]);
+  });
+
+  it('can merge again while it still swells, starting no bigger than the smaller of the two', () => {
+    const small = disc(1, 4, 40, floorY(4), { r: discRadius(4) - 0.8 });
+    const other = disc(2, 4, 40 + 2 * discRadius(4) - 1.6, floorY(4), { r: discRadius(4) - 0.4 });
+    const { state } = stepTumble(withDiscs([small, other]));
+    expect(state.discs.map((d) => d.n)).toEqual([5]);
+    expect(state.discs[0].r).toBeLessThan(small.r);
+  });
+
+  it('starts the fuse of a made 10 when it is made, whatever size it has grown to, and bursts it fuseSteps later', () => {
+    const made = stepTumble(withDiscs(pair(9))).state;
+    expect(merged(made).r).toBeLessThan(discRadius(10));
+    expect(advance(made, JAR.fuseSteps - 2).events.filter((e) => e.kind === 'burst')).toHaveLength(0);
+    expect(advance(made, JAR.fuseSteps).events.filter((e) => e.kind === 'burst')).toHaveLength(1);
   });
 });
 
@@ -307,6 +382,142 @@ describe('the physics', () => {
       most = Math.max(most, state.discs.length);
     });
     expect(most).toBeLessThanOrEqual(JAR.maxDiscs);
+  });
+});
+
+describe('rolling and weight', () => {
+  it('turns a disc sliding along the floor into one rolling at the speed of its rim, then stops it', () => {
+    for (const n of [2, 6, 10]) {
+      let state = withDiscs([disc(1, n, 20, floorY(n), { vx: 80 })]);
+      let rolling = -1;
+      let slipped = 0;
+      for (let i = 0; i < 1500 && !asleep(state); i++) {
+        state = stepTumble(state).state;
+        const d = state.discs[0];
+        const slip = Math.abs(d.vx - d.spin * d.r);
+        if (rolling < 0 && slip < 0.5) rolling = i;
+        else if (rolling >= 0 && Math.abs(d.vx) > 8) slipped = Math.max(slipped, slip);
+      }
+      const end = state.discs[0];
+      expect([n, rolling > 0 && rolling < 40]).toEqual([n, true]);
+      expect([n, slipped < 1]).toEqual([n, true]);
+      expect([n, asleep(state), end.spin, end.vx]).toEqual([n, true, 0, 0]);
+      expect(end.x).toBeGreaterThan(40);
+      expect(end.x).toBeLessThan(JAR.jarWidth - discRadius(n));
+    }
+  });
+
+  it('spins a disc that lands on the floor sliding the way it travels: clockwise for rightward', () => {
+    for (const dir of [1, -1]) {
+      let state = withDiscs([disc(1, 4, 50, floorY(4), { vx: 60 * dir })]);
+      state = advance(state, 20).state;
+      expect(Math.sign(state.discs[0].spin)).toBe(dir);
+    }
+  });
+
+  it('rolls a disc resting on another\'s shoulder off the side it leans to, turning toward that side', () => {
+    const reach = discRadius(6) + discRadius(3);
+    for (const lean of [4, -4]) {
+      let state = withDiscs([disc(1, 6, 50, floorY(6), { calm: JAR.sleepSteps }), disc(2, 3, 50 + lean, floorY(6) - Math.sqrt(reach * reach - lean * lean))]);
+      const side = Math.sign(lean);
+      let backwards = false;
+      for (let i = 0; i < 900 && !asleep(state); i++) {
+        state = stepTumble(state).state;
+        const top = state.discs.find((d) => d.id === 2) as Disc;
+        // Once it is down on the floor it may bounce off the wall and turn round.
+        if (top.y > floorY(3) - 1) continue;
+        if (side * (top.x - 50) < side * lean - 0.5) backwards = true;
+        if (side * top.spin < 0) backwards = true;
+      }
+      const top = state.discs.find((d) => d.id === 2) as Disc;
+      expect([lean, backwards]).toEqual([lean, false]);
+      expect([lean, asleep(state)]).toEqual([lean, true]);
+      expect(top.y).toBeCloseTo(floorY(3), 0);
+      expect(side * (top.x - 50)).toBeGreaterThan(discRadius(6) + discRadius(3) - 4);
+    }
+  });
+
+  it('does not let a settled pile keep any spin or speed', () => {
+    let state = playRandom(21, 18, 60);
+    state = advance(state, 1500).state;
+    expect(state.status).toBe('playing');
+    expect(asleep(state)).toBe(true);
+    for (const d of state.discs) expect([d.vx, d.vy, d.spin]).toEqual([0, 0, 0]);
+    expect(state.pushes).toEqual([]);
+    expect(Math.max(...state.discs.map((d) => Math.abs(d.angle)))).toBeGreaterThan(0.05);
+  });
+
+  it('keeps every angle within half a turn either way, and reaches the same angles in the same run', () => {
+    const a = playRandom(8, 30, 120, (state) => {
+      for (const d of state.discs) expect(Math.abs(d.angle)).toBeLessThanOrEqual(Math.PI + 1e-9);
+    });
+    expect(playRandom(8, 30, 120).discs.map((d) => d.angle)).toEqual(a.discs.map((d) => d.angle));
+    expect(new Set(a.discs.map((d) => d.angle)).size).toBeGreaterThan(1);
+  });
+
+  it('sends a light disc far faster than it deflects the heavy one that falls onto its shoulder, in mid-air and the other way round too', () => {
+    const sidewaysAfterHit = (above: number, below: number): { above: number; below: number } => {
+      const reach = discRadius(above) + discRadius(below);
+      const offset = reach * 0.8;
+      let state = withDiscs([disc(1, above, 50, 10, { vy: 120 }), disc(2, below, 50 + offset, 10 + Math.sqrt(reach * reach - offset * offset) + 6)]);
+      let hit = -1;
+      for (let i = 0; i < 40 && hit < 0; i++) {
+        state = stepTumble(state).state;
+        if (Math.abs(state.discs[1].vx) > 1) hit = i;
+      }
+      state = advance(state, 2).state;
+      return { above: state.discs[0].vx, below: state.discs[1].vx };
+    };
+    const heavyOnLight = sidewaysAfterHit(9, 2);
+    expect(heavyOnLight.below).toBeGreaterThan(20);
+    expect(Math.abs(heavyOnLight.above) * 3).toBeLessThan(heavyOnLight.below);
+    const lightOnHeavy = sidewaysAfterHit(2, 9);
+    expect(Math.abs(lightOnHeavy.below) * 3).toBeLessThan(Math.abs(lightOnHeavy.above));
+  });
+
+  it('makes every number clearly bigger than the one below it, the last three most of all', () => {
+    for (let n = 2; n <= JAR.radii.length; n++) expect(discRadius(n) - discRadius(n - 1)).toBeGreaterThanOrEqual(0.7);
+    for (let n = 9; n <= JAR.radii.length; n++) expect(discRadius(n) - discRadius(n - 1)).toBeGreaterThanOrEqual(1.4);
+  });
+
+  it('reports a hard landing with the disc, what it met and the way they met', () => {
+    const floor = advance(dropDisc({ ...startTumble(1), held: 5 }, 50), 200).events.filter((e) => e.kind === 'hit');
+    expect(floor.length).toBeGreaterThan(0);
+    expect(floor[0]).toMatchObject({ kind: 'hit', id: 1, other: null, nx: 0, ny: 1 });
+    expect(floor[0].kind === 'hit' && floor[0].speed >= JAR.hitSpeed).toBe(true);
+    const start = withDiscs([disc(1, 6, 50, floorY(6), { calm: JAR.sleepSteps }), disc(2, 3, 50, 60, { vy: 200 })]);
+    const onDisc = advance(start, 60).events.find((e) => e.kind === 'hit' && e.other !== null);
+    expect(onDisc).toMatchObject({ kind: 'hit' });
+    expect(onDisc?.kind === 'hit' && [onDisc.id, onDisc.other].sort()).toEqual([1, 2]);
+  });
+});
+
+describe('the energy of a pile', () => {
+  /** Kinetic energy of both motions plus the height of every disc, with mass following area. */
+  const energy = (state: TumbleState): number =>
+    state.discs.reduce((total, d) => {
+      const m = discRadius(d.n) ** 2;
+      return total + 0.5 * m * (d.vx ** 2 + d.vy ** 2) + 0.25 * m * d.r ** 2 * d.spin ** 2 - m * JAR.gravity * d.y;
+    }, 0);
+  const weight = (state: TumbleState): number => state.discs.reduce((total, d) => total + discRadius(d.n) ** 2, 0) * JAR.gravity;
+
+  it('never rises from one step to the next beyond lifting the whole pile a tenth of a jar unit (what a position correction lifts), while nothing is dropped or merged', () => {
+    let worst = 0;
+    let measured = 0;
+    for (let seed = 1; seed <= 8; seed++) {
+      let state = playRandom(seed * 13, 22, 90);
+      for (let i = 0; i < 600 && state.status === 'playing'; i++) {
+        const before = state;
+        const step = stepTumble(state);
+        state = step.state;
+        const calm = !step.events.some((e) => e.kind === 'merge' || e.kind === 'burst') && before.discs.length === state.discs.length && [...before.discs, ...state.discs].every((d) => d.r === discRadius(d.n));
+        if (!calm) continue;
+        measured++;
+        worst = Math.max(worst, (energy(state) - energy(before)) / weight(state));
+      }
+    }
+    expect(measured).toBeGreaterThan(2000);
+    expect(worst).toBeLessThan(0.1);
   });
 });
 

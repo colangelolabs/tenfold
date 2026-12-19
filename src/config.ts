@@ -33,8 +33,11 @@ export const CONFIG = {
     speakDelayMs: 450,
     /** Room above the jar for the held disc, in jar units. */
     zoneHeight: 30,
-    popMs: 320,
     flashMs: 240,
+    /** A hard landing squashes the discs that met for this long, by up to squashMax of their size at landing speeds of squashSpeed (jar units a second) and above. */
+    squashMs: 200,
+    squashMax: 0.2,
+    squashSpeed: 320,
     particleMs: 650,
     ringMs: 520,
     floatMs: 1000,

@@ -4,7 +4,7 @@
  */
 import { createRng, type Rng } from '../../src/engine/rng.ts';
 import { RULES } from '../../src/engine/rules.ts';
-import { canDrop, clampDropX, discRadius, dropDisc, stepTumble, topSpeed, type TumbleState } from '../../src/engine/tumble.ts';
+import { canDrop, clampDropX, dropDisc, stepTumble, topSpeed, type TumbleState } from '../../src/engine/tumble.ts';
 
 /** Most steps spent waiting for the pile to calm after a drop. */
 const MAX_WAIT = 900;
@@ -23,7 +23,7 @@ function surface(state: TumbleState, x: number): number {
   let top: number = RULES.tumble.jarHeight;
   for (const d of state.discs) {
     const dx = Math.abs(x - d.x);
-    const r = discRadius(d.n);
+    const r = d.r;
     if (dx < r) top = Math.min(top, d.y - Math.sqrt(r * r - dx * dx));
   }
   return top;
@@ -34,7 +34,7 @@ export const simple =
   (jitter = 0): Dropper =>
   (state, rng) => {
     const { jarWidth } = state.config;
-    const same = state.discs.filter((d) => d.n === state.held && d.n < RULES.target && surface(state, d.x) >= d.y - discRadius(d.n) - 1.5);
+    const same = state.discs.filter((d) => d.n === state.held && d.n < RULES.target && surface(state, d.x) >= d.y - d.r - 1.5);
     let aim = jarWidth / 2;
     if (same.length > 0) {
       aim = same.reduce((best, d) => (d.y < best.y ? d : best)).x;

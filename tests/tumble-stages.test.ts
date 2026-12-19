@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { RULES } from '../src/engine/rules.ts';
 import { STAGES, stageConfig, startStage } from '../src/engine/tumble-stages.ts';
 import { createRng } from '../src/engine/rng.ts';
-import { canDrop, discRadius, discsLeft, dropDisc, startTumble, stepTumble, type TumbleConfig, type TumbleState } from '../src/engine/tumble.ts';
+import { canDrop, discRadius, discsLeft, dropDisc, ENDLESS, startTumble, stepTumble, type TumbleConfig, type TumbleState } from '../src/engine/tumble.ts';
 import { play, random, simple } from '../scripts/tumble/players.ts';
 
 const JAR = RULES.tumble;
@@ -76,51 +76,68 @@ describe('the stage table', () => {
     }
   });
 
-  it('still ends a stage whose pile never quite falls asleep', () => {
-    const narrow: TumbleConfig = { jarWidth: 76, dangerY: JAR.dangerY, dropWeights: [0, 0, 1, 2, 3, 2, 1], goal: { n: 9, count: 1 }, budget: 30, start: [], stars: [6, 7] };
-    const { state, stalled } = play(startTumble(1602, narrow), random, 6 * 1009 + 6 * 7919);
-    expect(stalled).toBe(false);
-    expect(state.status).toBe('out-of-discs');
-    expect(state.discs.every((d) => d.calm >= JAR.sleepSteps)).toBe(false);
-    expect(state.steps - state.dropStep).toBeGreaterThan(JAR.restSteps);
-    expect(state.steps - state.dropStep).toBeLessThanOrEqual(JAR.restLimitSteps);
-  });
-
-  describe('the verdict of a pile that creeps on', () => {
-    /** Drops at the seeded stream's x whenever a drop is allowed, to the verdict; the steps of its merges come with it. */
-    const dropToVerdict = (number: number, seed: number): { readonly state: TumbleState; readonly merges: readonly number[] } => {
+  describe('the pile after the last disc', () => {
+    /** Plays random drops at the seeded stream's x to the verdict; the steps of the last drop and of the verdict come with it. */
+    const dropToVerdict = (number: number, seed: number): TumbleState => {
       const stage = STAGES[number - 1];
       const rng = createRng(seed);
-      const merges: number[] = [];
       let state = startStage(stage);
       while (state.status === 'playing') {
         if (canDrop(state)) state = dropDisc(state, rng.next() * stage.width);
-        const result = stepTumble(state);
-        state = result.state;
-        if (result.events.some((e) => e.kind === 'merge')) merges.push(state.steps);
+        state = stepTumble(state).state;
       }
-      return { state, merges };
+      return state;
     };
 
-    it('comes after a merge the pile still made more than restSteps after its last disc was down', () => {
-      const { state, merges } = dropToVerdict(7, 5657);
-      const late = merges.filter((step) => step > state.dropStep + JAR.restSteps);
-      expect(late.length).toBeGreaterThan(0);
-      expect(state.status).toBe('out-of-discs');
-      expect(state.steps).toBeGreaterThan(late[late.length - 1]);
+    it('comes to rest within a few seconds on the stages whose piles used to creep, narrow jar included, and never waits on the rest rule', () => {
+      const slow: string[] = [];
+      for (const number of [6, 9, 11, 12]) {
+        for (let k = 0; k < 24; k++) {
+          const state = dropToVerdict(number, number * 7919 + k * 104729);
+          if (state.status !== 'out-of-discs') continue;
+          if (!state.discs.every((d) => d.calm >= JAR.sleepSteps) || state.steps - state.dropStep > 6 * 120) slow.push(`stage ${number} attempt ${k}: ${state.steps - state.dropStep} steps`);
+        }
+      }
+      expect(slow).toEqual([]);
     });
 
-    it('ends a pile that never settles restLimitSteps after the last drop, and gives the same verdict again', () => {
-      const { state } = dropToVerdict(9, 5256);
-      expect(state.status).toBe('out-of-discs');
-      expect(state.discs.every((d) => d.calm >= JAR.sleepSteps)).toBe(false);
-      expect(state.steps - state.dropStep).toBe(JAR.restLimitSteps + 1);
-      expect(dropToVerdict(9, 5256).state).toEqual(state);
+    it('gives the same verdict at the same step for the same drops', () => {
+      expect(dropToVerdict(6, 5657)).toEqual(dropToVerdict(6, 5657));
     });
   });
 
   it('builds the engine config from the stage', () => {
     const stage = STAGES[6];
     expect(stageConfig(stage)).toEqual({ jarWidth: stage.width, dangerY: JAR.dangerY, dropWeights: stage.weights, goal: stage.goal, budget: stage.budget, start: stage.start, stars: stage.stars });
+  });
+});
+
+describe('whole runs', () => {
+  /** Runs of random drops, one the moment each is allowed, on every stage and the endless jar. */
+  const SEEDS = [1, 2];
+  const MAX_STEPS = 40_000;
+
+  it('keep every number finite, every disc inside the jar and under the speed limit, and every run comes to a verdict', () => {
+    const faults: string[] = [];
+    const configs: readonly (readonly [string, number, TumbleConfig])[] = [...STAGES.map((s) => [`stage ${s.number}`, s.seed, stageConfig(s)] as const), ['endless', 77, ENDLESS] as const];
+    for (const [label, seed, config] of configs) {
+      for (const run of SEEDS) {
+        const rng = createRng(seed * 31 + run);
+        let state = startTumble(seed + run * 1000, config);
+        while (state.status === 'playing' && state.steps < MAX_STEPS) {
+          if (canDrop(state)) state = dropDisc(state, rng.next() * config.jarWidth);
+          state = stepTumble(state).state;
+          for (const d of state.discs) {
+            const sane = [d.x, d.y, d.vx, d.vy, d.r, d.angle, d.spin].every(Number.isFinite);
+            const inside = d.x >= d.r - 1e-6 && d.x <= config.jarWidth - d.r + 1e-6 && d.y <= JAR.jarHeight - d.r + 1e-6;
+            if (!sane || !inside || Math.abs(d.angle) > Math.PI + 1e-9 || d.r > discRadius(d.n) + 1e-9) faults.push(`${label} run ${run} step ${state.steps}: disc ${d.id} at ${d.x},${d.y}, angle ${d.angle}, radius ${d.r}`);
+            else if (d.vx * d.vx + d.vy * d.vy > (JAR.maxSpeed + 1e-6) ** 2) faults.push(`${label} run ${run} step ${state.steps}: disc ${d.id} too fast`);
+          }
+          if (faults.length > 5) break;
+        }
+        if (state.status === 'playing') faults.push(`${label} run ${run}: no verdict after ${MAX_STEPS} steps`);
+      }
+    }
+    expect(faults).toEqual([]);
   });
 });

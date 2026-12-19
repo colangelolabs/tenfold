@@ -1,7 +1,8 @@
 /**
  * Tumble's jar on a canvas: discs, the held disc and its aim, the danger line,
  * and the effects the engine's events call for. It holds no rule: it draws the
- * state it is given and `Math.random` here only scatters sparks.
+ * state it is given and `Math.random` here only scatters sparks. A disc's
+ * number is always drawn upright; marks on its rim turn with the disc.
  */
 import { CONFIG } from './config.ts';
 import { clampDropX, discRadius, type TumbleEvent, type TumbleState } from './engine/tumble.ts';
@@ -20,6 +21,14 @@ interface Spark {
   hue: number;
   born: number;
   size: number;
+}
+
+interface Squash {
+  born: number;
+  /** Strength from 0 to 1 and the direction of the impact. */
+  force: number;
+  nx: number;
+  ny: number;
 }
 
 interface Float {
@@ -54,7 +63,8 @@ export class TumbleView {
   private sparks: Spark[] = [];
   private floats: Float[] = [];
   private rings: Ring[] = [];
-  private pops = new Map<number, number>();
+  private flashes = new Map<number, number>();
+  private squashes = new Map<number, Squash>();
   private shakeStart = -1e9;
   private colors = { panel: '#1d2e52', slot: '#16223f', accent: '#fca311', danger: '#ff6b6b', text: '#f4f6fb', muted: '#c3cde3' };
 
@@ -99,7 +109,8 @@ export class TumbleView {
     this.sparks = [];
     this.floats = [];
     this.rings = [];
-    this.pops.clear();
+    this.flashes.clear();
+    this.squashes.clear();
     this.shakeStart = -1e9;
   }
 
@@ -130,11 +141,18 @@ export class TumbleView {
   addEvents(events: readonly TumbleEvent[], now: number): void {
     for (const event of events) {
       if (event.kind === 'merge') {
-        this.pops.set(event.id, now);
+        this.flashes.set(event.id, now);
         this.rings.push({ x: event.x, y: event.y, radius: discRadius(event.n) * 1.6, born: now, strong: false });
         this.spray(event.x, event.y, hueOf(event.n), FX.mergeParticles, 70, now);
         if (event.chain >= 2) this.floats = this.floats.filter((f) => f.big);
         if (event.chain >= 2) this.floats.push({ text: `Chain ×${event.chain}`, x: event.x, y: event.y - discRadius(event.n) - 4, born: now, big: false });
+      } else if (event.kind === 'hit') {
+        if (this.reduced()) continue;
+        const force = Math.min(1, event.speed / FX.squashSpeed);
+        for (const id of event.other === null ? [event.id] : [event.id, event.other]) {
+          const last = this.squashes.get(id);
+          if (!last || force >= last.force * Math.max(0, 1 - (now - last.born) / FX.squashMs)) this.squashes.set(id, { born: now, force, nx: event.nx, ny: event.ny });
+        }
       } else if (event.kind === 'burst') {
         this.rings.push({ x: event.x, y: event.y, radius: JAR.blastRadius * 1.15, born: now, strong: true });
         for (const gone of event.cleared) this.spray(gone.x, gone.y, hueOf(gone.n), FX.burstParticlesPerDisc, 150, now, 3.6);
@@ -144,32 +162,67 @@ export class TumbleView {
     }
   }
 
-  private disc(x: number, y: number, n: number, scale: number, alpha = 1, grey = false): void {
+  /** A disc of radius `r` (jar units) at (x, y) turned by `angle`, squashed by `squash` (from 0) along (nx, ny). Its number stays upright. */
+  private disc(x: number, y: number, n: number, r: number, angle: number, alpha = 1, grey = false, squash?: { amount: number; nx: number; ny: number }): void {
     const { ctx } = this;
-    const r = discRadius(n) * this.scale * scale;
-    const cx = this.px(x);
-    const cy = this.py(y);
+    const radius = r * this.scale;
     const hue = hueOf(n);
     const sat = grey ? 8 : 75;
     ctx.save();
     ctx.globalAlpha = alpha;
-    const fill = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.1, cx, cy, r);
+    ctx.translate(this.px(x), this.py(y));
+    ctx.save();
+    if (squash) {
+      ctx.rotate(Math.atan2(squash.ny, squash.nx));
+      ctx.scale(1 - squash.amount, 1 + squash.amount * 0.7);
+      ctx.rotate(-Math.atan2(squash.ny, squash.nx));
+    }
+    const fill = ctx.createRadialGradient(-radius * 0.35, -radius * 0.4, radius * 0.1, 0, 0, radius);
     fill.addColorStop(0, `hsl(${hue} ${sat}% 86%)`);
     fill.addColorStop(0.55, `hsl(${hue} ${sat}% 72%)`);
     fill.addColorStop(1, `hsl(${hue} ${grey ? 8 : 68}% 56%)`);
     ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.arc(0, 0, radius, 0, Math.PI * 2);
     ctx.fillStyle = fill;
     ctx.fill();
-    ctx.lineWidth = Math.max(1.5, r * 0.09);
+    ctx.lineWidth = Math.max(1.5, radius * 0.09);
     ctx.strokeStyle = `hsl(${hue} ${grey ? 6 : 55}% 38%)`;
     ctx.stroke();
+    // The spin: a pale arc on the rim and a dark dot opposite it, which turn with the disc.
+    ctx.save();
+    ctx.rotate(angle);
+    ctx.lineCap = 'round';
+    ctx.lineWidth = Math.max(2, radius * 0.16);
+    ctx.strokeStyle = '#fff';
+    ctx.globalAlpha = alpha * 0.7;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * 0.76, -0.55, 0.55);
+    ctx.stroke();
+    ctx.fillStyle = `hsl(${hue} ${grey ? 6 : 55}% 34%)`;
+    ctx.globalAlpha = alpha * 0.8;
+    ctx.beginPath();
+    ctx.arc(-radius * 0.76, 0, Math.max(1.4, radius * 0.1), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.restore();
     ctx.fillStyle = INK;
-    ctx.font = `800 ${Math.round(r * (n >= 10 ? 0.95 : 1.15))}px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif`;
+    ctx.font = `800 ${Math.round(radius * (n >= 10 ? 0.95 : 1.15))}px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(String(n), cx, cy + r * 0.04);
+    ctx.fillText(String(n), 0, radius * 0.04);
     ctx.restore();
+  }
+
+  /** How much a disc is squashed now: a dip along the impact that springs back past rest once and settles, 0 when none is live. */
+  private squashOf(id: number, now: number): { amount: number; nx: number; ny: number } | undefined {
+    const squash = this.squashes.get(id);
+    if (!squash) return undefined;
+    const t = (now - squash.born) / FX.squashMs;
+    if (t >= 1) {
+      this.squashes.delete(id);
+      return undefined;
+    }
+    return { amount: FX.squashMax * squash.force * (1 - t) * Math.cos(t * Math.PI * 1.5), nx: squash.nx, ny: squash.ny };
   }
 
   /** Draws the jar. `aimX` is where the held disc hangs; `ready` is false during the drop cooldown. */
@@ -224,7 +277,7 @@ export class TumbleView {
       const x = clampDropX(this.jarWidth, state.held, aimX);
       let landY = JAR.jarHeight - r;
       for (const d of state.discs) {
-        const reach = r + discRadius(d.n);
+        const reach = r + d.r;
         const dx = Math.abs(x - d.x);
         if (dx < reach) landY = Math.min(landY, d.y - Math.sqrt(reach * reach - dx * dx));
       }
@@ -284,17 +337,13 @@ export class TumbleView {
     }
 
     for (const d of state.discs) {
-      let scale = 1;
-      const born = this.pops.get(d.id);
-      if (born !== undefined) {
-        const t = (now - born) / FX.popMs;
-        if (t >= 1) this.pops.delete(d.id);
-        else scale = 1 + 0.32 * Math.sin(Math.PI * Math.min(1, t * 1.4)) * (1 - t);
-      }
+      const squash = this.squashOf(d.id, now);
+      const flashed = this.flashes.get(d.id);
+      if (flashed !== undefined && now - flashed >= FX.flashMs) this.flashes.delete(d.id);
       if (d.fuse >= 0) {
         const progress = 1 - d.fuse / JAR.fuseSteps;
         const blink = 0.5 + 0.5 * Math.sin((now / 1000) * (14 + 40 * progress));
-        const r = discRadius(d.n) * this.scale * scale;
+        const r = d.r * this.scale;
         ctx.save();
         ctx.shadowColor = colors.accent;
         ctx.shadowBlur = (10 + 22 * blink) * (0.5 + progress);
@@ -303,7 +352,7 @@ export class TumbleView {
         ctx.arc(this.px(d.x), this.py(d.y), r, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
-        this.disc(d.x, d.y, d.n, scale * (1 + 0.06 * blink));
+        this.disc(d.x, d.y, d.n, d.r * (1 + 0.06 * blink), d.angle, 1, false, squash);
         ctx.save();
         ctx.beginPath();
         ctx.arc(this.px(d.x), this.py(d.y), r, 0, Math.PI * 2);
@@ -312,14 +361,14 @@ export class TumbleView {
         ctx.fill();
         ctx.restore();
       } else {
-        this.disc(d.x, d.y, d.n, scale);
+        this.disc(d.x, d.y, d.n, d.r, d.angle, 1, false, squash);
       }
-      if (born !== undefined && now - born < FX.flashMs) {
+      if (flashed !== undefined && now - flashed < FX.flashMs) {
         ctx.save();
         ctx.beginPath();
-        ctx.arc(this.px(d.x), this.py(d.y), discRadius(d.n) * this.scale * scale, 0, Math.PI * 2);
+        ctx.arc(this.px(d.x), this.py(d.y), d.r * this.scale, 0, Math.PI * 2);
         ctx.fillStyle = '#fff';
-        ctx.globalAlpha = 0.85 * (1 - (now - born) / FX.flashMs);
+        ctx.globalAlpha = 0.85 * (1 - (now - flashed) / FX.flashMs);
         ctx.fill();
         ctx.restore();
       }
@@ -382,7 +431,7 @@ export class TumbleView {
     // The held disc, above the jar.
     if (holding) {
       const x = clampDropX(this.jarWidth, state.held, aimX);
-      this.disc(x, -FX.zoneHeight / 2, state.held, 1, ready ? 1 : 0.4, !ready);
+      this.disc(x, -FX.zoneHeight / 2, state.held, discRadius(state.held), 0, ready ? 1 : 0.4, !ready);
     }
   }
 }
