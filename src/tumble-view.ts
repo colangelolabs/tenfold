@@ -169,9 +169,22 @@ export class TumbleView {
     }
   }
 
-  /** A fixed obstacle as a thick rounded line, in a slate that no disc's hue shares. */
+  /** A fixed obstacle as a thick rounded line (a peg, which has no length, as a disc), in a slate that no disc's hue shares. */
   private obstacle(o: Obstacle): void {
     const { ctx } = this;
+    if (o.x1 === o.x2 && o.y1 === o.y2) {
+      const r = o.r * this.scale;
+      const dot = (radius: number, color: string, dy = 0): void => {
+        ctx.beginPath();
+        ctx.arc(this.px(o.x1), this.py(o.y1) + dy, radius, 0, 2 * Math.PI);
+        ctx.fillStyle = color;
+        ctx.fill();
+      };
+      dot(r + 1.5, '#2a3552');
+      dot(r - 0.5, '#7d8aa8');
+      dot(Math.max(1, r * 0.3), '#a6b1ca', -r * 0.3);
+      return;
+    }
     ctx.save();
     ctx.lineCap = 'round';
     ctx.beginPath();
