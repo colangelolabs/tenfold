@@ -2,7 +2,30 @@ import { describe, expect, it } from 'vitest';
 import { LEVELS } from '../src/levels/levels.ts';
 import { DAILY_POOL } from '../src/levels/daily-pool.ts';
 import { parseBoard } from '../src/engine/board.ts';
-import { dropText, flowTotalsText, legendText, lineUnder, roundNoticeText } from '../src/text.ts';
+import {
+  burstText,
+  dangerText,
+  discsLeftText,
+  dropText,
+  flowTotalsText,
+  holdText,
+  jarLabelText,
+  legendText,
+  lineUnder,
+  lostTitleText,
+  mergeText,
+  roundNoticeText,
+  STAGE_RULES,
+  stageGoalText,
+  stageLabel,
+  stageLeftOverText,
+  stageMadeText,
+  stageOpenText,
+  TUMBLE_RULES,
+  tumbleButtonLabel,
+  tumbleStarsText,
+  tumbleTotalsText,
+} from '../src/text.ts';
 import { board, mechanicsOf } from './helpers.ts';
 
 /** The longest legend that fits under the board without pushing the buttons off a small phone. */
@@ -91,5 +114,76 @@ describe('Flow words', () => {
 
   it('says what dropped and where in few words, counting from 1', () => {
     expect(dropText(7, 0, 4)).toBe('New 7, row 1, column 5.');
+  });
+});
+
+describe('Tumble words', () => {
+  it('keep the rules lines under the length that fits a small phone', () => {
+    expect(TUMBLE_RULES.length).toBeLessThanOrEqual(MAX_LEGEND_LENGTH);
+    expect(STAGE_RULES.length).toBeLessThanOrEqual(MAX_LEGEND_LENGTH);
+    expect(STAGE_RULES).toBe('Equal discs merge into the next number. A 10 bursts. Reach the goal before the discs run out or the jar overflows.');
+  });
+
+  it('state a goal with its progress only when it asks for more than one, and never past the count', () => {
+    expect(stageGoalText({ n: 6, count: 1 }, 0)).toBe('Make a 6');
+    expect(stageGoalText({ n: 8, count: 1 }, 0)).toBe('Make an 8');
+    expect(stageGoalText({ n: 10, count: 2 }, 1)).toBe('Make a 10: 1 of 2');
+    expect(stageGoalText({ n: 10, count: 3 }, 0)).toBe('Make a 10: 0 of 3');
+    expect(stageGoalText({ n: 10, count: 2 }, 5)).toBe('Make a 10: 2 of 2');
+  });
+
+  it('count discs left, singular for one and plain for none', () => {
+    expect(discsLeftText(12)).toBe('12 discs left');
+    expect(discsLeftText(1)).toBe('1 disc left');
+    expect(discsLeftText(0)).toBe('No discs left');
+    expect(stageLeftOverText(4)).toBe('4 discs left over.');
+    expect(stageLeftOverText(1)).toBe('1 disc left over.');
+    expect(stageLeftOverText(0)).toBe('Won with the last disc.');
+  });
+
+  it('label a stage button with its state and, once won, its stars', () => {
+    expect(stageLabel(3, 'won', 2)).toBe('Stage 3, won, 2 stars');
+    expect(stageLabel(3, 'won', 1)).toBe('Stage 3, won, 1 star');
+    expect(stageLabel(4, 'open', undefined)).toBe('Stage 4, open');
+    expect(stageLabel(5, 'locked', undefined)).toBe('Stage 5, locked');
+  });
+
+  it('show the stars won out of the total on the Tumble button and say the same to a screen reader', () => {
+    expect(tumbleStarsText(7, 36)).toBe('★ 7/36');
+    expect(tumbleButtonLabel(7, 36)).toBe('Tumble, 7 of 36 stars');
+    expect(tumbleButtonLabel(0, 36)).toBe('Tumble');
+  });
+
+  it('say what is held and what follows, with the end of the discs', () => {
+    expect(holdText(4, 2)).toBe('Holding a 4, then a 2.');
+    expect(holdText(8, 3)).toBe('Holding an 8, then a 3.');
+    expect(holdText(5, 0)).toBe('Holding a 5. Then no more.');
+    expect(holdText(0, 0)).toBe('No discs left.');
+  });
+
+  it('say a merge, a chain, a burst and the danger line briefly', () => {
+    expect(mergeText(6, 1)).toBe('Made a 6.');
+    expect(mergeText(8, 3)).toBe('Chain 3. Made an 8.');
+    expect(burstText(5)).toBe('Ten bursts. 5 discs cleared.');
+    expect(burstText(1)).toBe('Ten bursts. 1 disc cleared.');
+    expect(dangerText(true)).toBe('Danger: a disc is over the line.');
+    expect(dangerText(false)).toBe('Clear of the line.');
+  });
+
+  it('title a lost stage by how it was lost and say how much of the goal was made', () => {
+    expect(lostTitleText('overflow')).toBe('The jar overflowed');
+    expect(lostTitleText('out-of-discs')).toBe('Out of discs');
+    expect(stageMadeText({ count: 2 }, 1)).toBe('Made 1 of 2.');
+    expect(stageMadeText({ count: 1 }, 0)).toBe('Made 0 of 1.');
+  });
+
+  it('say what the jar is and how to play it, and how a stage opens', () => {
+    expect(jarLabelText('Stage 2 jar')).toBe('Stage 2 jar. Left and Right move the disc, Space or Enter drops it, R restarts, Escape leaves.');
+    expect(stageOpenText(2, 'Make a 7', 18)).toBe('Stage 2. Make a 7. 18 discs.');
+  });
+
+  it('sum an endless run up as its tens and highest number', () => {
+    expect(tumbleTotalsText(2, 10)).toBe('2 tens made. Highest number: 10.');
+    expect(tumbleTotalsText(1, 9)).toBe('1 ten made. Highest number: 9.');
   });
 });

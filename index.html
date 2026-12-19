@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Tenfold</title>
-    <meta name="description" content="Tenfold, a number puzzle: swipe tiles together to make ten and clear every number, across 100 levels and a daily, or keep the board from filling up in Flow." />
+    <meta name="description" content="Tenfold, a number puzzle: swipe tiles together to make ten and clear every number, across 100 levels and a daily, keep the board from filling up in Flow, or drop discs that merge up to ten in Tumble." />
     <meta name="theme-color" content="#14213d" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
@@ -18,10 +18,21 @@
         <div class="modes">
           <button id="daily" type="button" class="primary"></button>
           <button id="flow" type="button" class="primary"></button>
+          <button id="tumble" type="button" class="primary"></button>
         </div>
         <p id="daily-next" class="help" hidden></p>
         <div id="level-grid" class="level-grid" role="group" aria-label="Levels"></div>
         <p id="stamp" class="stamp"></p>
+      </section>
+
+      <section id="stages" class="screen" hidden>
+        <header class="topbar">
+          <button id="stages-back" type="button" class="small">Levels</button>
+          <h1 class="title">Tumble</h1>
+        </header>
+        <p class="help">Reach each stage's goal before its discs run out or the jar overflows. A stage always deals the same discs in the same order.</p>
+        <div id="stage-grid" class="level-grid stage-grid" role="group" aria-label="Stages"></div>
+        <button id="endless" type="button" class="primary"></button>
       </section>
 
       <section id="game" class="screen" hidden>
@@ -43,6 +54,24 @@
           <div class="stat"><span class="label">Best</span><span id="flow-best" class="value">-</span></div>
         </div>
 
+        <p id="stage-goal" class="goal" hidden></p>
+
+        <div id="stage-stats" class="stats" hidden>
+          <div class="stat"><span class="label">Discs left</span><span id="stage-left" class="value"></span></div>
+          <div class="stat"><span class="label">Next</span><span class="chips"><span id="stage-chip-next" class="chip"></span><span id="stage-chip-later" class="chip"></span></span></div>
+        </div>
+
+        <div id="tumble-stats" class="stats" hidden>
+          <div class="stat"><span class="label">Score</span><span id="tumble-score" class="value">0</span></div>
+          <div class="stat"><span class="label">Best</span><span id="tumble-best" class="value">-</span></div>
+          <div class="stat"><span class="label">Tens</span><span id="tumble-tens" class="value">0</span></div>
+          <div class="stat"><span class="label">Next</span><span id="tumble-next" class="chip"></span></div>
+        </div>
+
+        <div id="jar" class="jar" hidden>
+          <canvas id="jar-canvas" tabindex="0" role="application" aria-label="Tumble jar"></canvas>
+        </div>
+
         <div id="board" class="board" tabindex="0" role="group" aria-label="Game board">
           <div id="grid" class="grid"></div>
         </div>
@@ -55,6 +84,7 @@
           </div>
         </div>
 
+        <p id="tumble-rules" class="legend" hidden></p>
         <p id="flow-notice" class="legend notice" hidden></p>
         <p id="hint" class="legend" hidden></p>
         <p id="note" class="legend" hidden></p>
@@ -95,6 +125,43 @@
           <div class="actions">
             <button id="lost-again" type="button" class="primary">Play again</button>
             <button id="lost-levels" type="button" class="secondary">Levels</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="tumble-over" class="overlay" role="dialog" aria-modal="true" aria-labelledby="tumble-over-title" hidden>
+        <div class="dialog">
+          <h2 id="tumble-over-title">The jar overflowed</h2>
+          <p id="tumble-over-score" class="final"></p>
+          <p id="tumble-over-summary" class="help"></p>
+          <p id="tumble-over-best" class="help"></p>
+          <div class="actions">
+            <button id="tumble-again" type="button" class="primary">Play again</button>
+            <button id="tumble-levels" type="button" class="secondary">Stages</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="stage-won" class="overlay" role="dialog" aria-modal="true" aria-labelledby="stage-won-title" hidden>
+        <div class="dialog">
+          <h2 id="stage-won-title"></h2>
+          <p id="stage-won-stars" class="final" role="img"></p>
+          <p id="stage-won-left" class="help"></p>
+          <div class="actions">
+            <button id="stage-next" type="button" class="primary">Next stage</button>
+            <button id="stage-replay" type="button" class="secondary">Replay</button>
+            <button id="stage-won-stages" type="button" class="secondary">Stages</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="stage-lost" class="overlay" role="dialog" aria-modal="true" aria-labelledby="stage-lost-title" hidden>
+        <div class="dialog">
+          <h2 id="stage-lost-title"></h2>
+          <p id="stage-lost-made" class="help"></p>
+          <div class="actions">
+            <button id="stage-retry" type="button" class="primary">Retry</button>
+            <button id="stage-lost-stages" type="button" class="secondary">Stages</button>
           </div>
         </div>
       </div>

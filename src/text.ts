@@ -86,3 +86,61 @@ export const dropText = (digit: number, row: number, col: number): string => `Ne
 
 /** What a Flow run made in all: its tens and its swipes. */
 export const flowTotalsText = (totalTens: number, swipes: number): string => `${plural(totalTens, 'ten')} in ${plural(swipes, 'swipe')}.`;
+
+/** The one rules line under the endless jar. */
+export const TUMBLE_RULES = 'Drop discs. Two of the same number merge into the next. A 10 bursts and clears the discs around it. Do not let the jar overflow.';
+
+/** The one rules line under a stage's jar. */
+export const STAGE_RULES = 'Equal discs merge into the next number. A 10 bursts. Reach the goal before the discs run out or the jar overflows.';
+
+/** What a Tumble run made in all, for the dialog and a screen reader. */
+export const tumbleTotalsText = (tens: number, highest: number): string => `${plural(tens, 'ten')} made. Highest number: ${highest}.`;
+
+/** A number with its article: "a 6", "an 8". */
+const aNumber = (n: number): string => `${n === 8 ? 'an' : 'a'} ${n}`;
+
+/** A stage's goal in words, with the progress when it asks for more than one: "Make a 6", "Make a 10: 1 of 2". */
+export const stageGoalText = (goal: { readonly n: number; readonly count: number }, made: number): string =>
+  `Make ${aNumber(goal.n)}${goal.count > 1 ? `: ${Math.min(made, goal.count)} of ${goal.count}` : ''}`;
+
+/** The discs a stage has left to drop. */
+export const discsLeftText = (left: number): string => (left === 0 ? 'No discs left' : `${plural(left, 'disc')} left`);
+
+/** What a stage's stars read as on the stage's button and for a screen reader: "Stage 3, won, 2 stars", "Stage 4, open". */
+export const stageLabel = (number: number, state: 'won' | 'open' | 'locked', stars: number | undefined): string =>
+  `Stage ${number}, ${state === 'won' && stars !== undefined ? `won, ${plural(stars, 'star')}` : state}`;
+
+/** The Tumble button's line once stars are won: "★ 7/36". */
+export const tumbleStarsText = (won: number, total: number): string => `★ ${won}/${total}`;
+
+/** The Tumble button's label for a screen reader. */
+export const tumbleButtonLabel = (won: number, total: number): string => (won > 0 ? `Tumble, ${won} of ${total} stars` : 'Tumble');
+
+/** The numbers the player holds and gets next, for a screen reader. */
+export function holdText(held: number, next: number): string {
+  if (held === 0) return 'No discs left.';
+  return next === 0 ? `Holding ${aNumber(held)}. Then no more.` : `Holding ${aNumber(held)}, then ${aNumber(next)}.`;
+}
+
+/** What a merge made, and the chain it belongs to when there is one. */
+export const mergeText = (n: number, chain: number): string => `${chain >= 2 ? `Chain ${chain}. ` : ''}Made ${aNumber(n)}.`;
+
+/** What a made 10's burst took with it. */
+export const burstText = (cleared: number): string => `Ten bursts. ${plural(cleared, 'disc')} cleared.`;
+
+export const dangerText = (on: boolean): string => (on ? 'Danger: a disc is over the line.' : 'Clear of the line.');
+
+/** The title of the dialog for a lost stage. */
+export const lostTitleText = (reason: 'overflow' | 'out-of-discs'): string => (reason === 'overflow' ? 'The jar overflowed' : 'Out of discs');
+
+/** What a lost stage had made of its goal. */
+export const stageMadeText = (goal: { readonly count: number }, made: number): string => `Made ${Math.min(made, goal.count)} of ${goal.count}.`;
+
+/** What a won stage left over. */
+export const stageLeftOverText = (left: number): string => (left === 0 ? 'Won with the last disc.' : `${plural(left, 'disc')} left over.`);
+
+/** What the jar's canvas is and how to play it by keyboard, for a screen reader. */
+export const jarLabelText = (title: string): string => `${title}. Left and Right move the disc, Space or Enter drops it, R restarts, Escape leaves.`;
+
+/** The line a screen reader hears when a stage opens. */
+export const stageOpenText = (number: number, goal: string, discs: number): string => `Stage ${number}. ${goal}. ${plural(discs, 'disc')}.`;
