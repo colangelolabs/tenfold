@@ -77,6 +77,11 @@ describe('dropping', () => {
     expect(dropDisc(startTumble(3), 1e9).discs[0].x).toBe(JAR.jarWidth - discRadius(before.held));
   });
 
+  it('refuses a drop at an x that is not a finite number', () => {
+    const state = startTumble(3);
+    for (const x of [NaN, Infinity, -Infinity]) expect(dropDisc(state, x)).toBe(state);
+  });
+
   it('does nothing during the cooldown, and again once it has run out', () => {
     const first = dropDisc(startTumble(3), 50);
     expect(dropDisc(first, 20)).toBe(first);
@@ -445,6 +450,51 @@ describe('a stage: winning and losing', () => {
     expect(state.status).toBe('out-of-discs');
     expect(asleep(state) && !burning(state)).toBe(true);
     expect(stepTumble(state)).toEqual({ state, events: [] });
+  });
+
+  describe('the rest of a pile that never sleeps', () => {
+    const config = stage({ n: 10, count: 1 }, 3);
+    const awake = (extra: Partial<TumbleState>): TumbleState => withDiscs([disc(1, 4, 50, floorY(4))], { drops: 3, dropStep: 0, steps: JAR.restSteps + 4, restSince: 3, ...extra }, config);
+
+    it('ends the wait when no disc has strayed from its mark for restSteps, however long it has been awake', () => {
+      const still = awake({ restMarks: [{ id: 1, x: 50, y: floorY(4) }] });
+      const end = stepTumble(still).state;
+      expect(asleep(end)).toBe(false);
+      expect(end.status).toBe('out-of-discs');
+    });
+
+    it('begins the wait again from the current positions when a disc is more than restShift from its mark', () => {
+      const moved = awake({ restMarks: [{ id: 1, x: 50 + JAR.restShift * 2, y: floorY(4) }] });
+      const next = stepTumble(moved).state;
+      expect(next.status).toBe('playing');
+      expect(next.restSince).toBe(next.steps);
+      expect(next.restMarks).toEqual([{ id: 1, x: next.discs[0].x, y: next.discs[0].y }]);
+    });
+
+    it('lets a disc drift less than restShift without beginning again', () => {
+      const drift = awake({ restMarks: [{ id: 1, x: 50 + JAR.restShift / 2, y: floorY(4) }] });
+      expect(stepTumble(drift).state.status).toBe('out-of-discs');
+    });
+
+    it('begins the wait again when a merge happens, and ends it at once for a pile that sleeps', () => {
+      const pairs = [disc(1, 4, 30, floorY(4)), disc(2, 4, 30 + 2 * discRadius(4), floorY(4)), disc(3, 2, 80, floorY(2))];
+      const merging = withDiscs(pairs, { drops: 3, dropStep: 0, steps: JAR.restSteps + 4, restSince: 3, restMarks: pairs.map(({ id, x, y }) => ({ id, x, y })) }, config);
+      const next = stepTumble(merging).state;
+      expect([next.status, next.restSince, next.discs.length]).toEqual(['playing', next.steps, 2]);
+      const sleeping = withDiscs([disc(1, 4, 50, floorY(4), { calm: JAR.sleepSteps })], { drops: 3, dropStep: 0, steps: 5 }, config);
+      expect(stepTumble(sleeping).state.status).toBe('out-of-discs');
+    });
+
+    it('ends a pile that keeps moving restLimitSteps after the last drop, and not before', () => {
+      const wander = (steps: number): TumbleState => awake({ steps, restSince: steps, restMarks: [{ id: 1, x: 80, y: floorY(4) }] });
+      expect(stepTumble(wander(JAR.restLimitSteps - 1)).state.status).toBe('playing');
+      expect(stepTumble(wander(JAR.restLimitSteps)).state.status).toBe('out-of-discs');
+    });
+
+    it('leaves no marks while the stage still has discs to drop', () => {
+      const state = withDiscs([disc(1, 4, 50, floorY(4))], { drops: 1 }, config);
+      expect(stepTumble(state).state.restMarks).toEqual([]);
+    });
   });
 
   it('is not lost while a made 10 is still burning, and is lost once it has burst', () => {

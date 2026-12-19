@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { RULES } from '../src/engine/rules.ts';
 import { STAGES, stageConfig, startStage } from '../src/engine/tumble-stages.ts';
-import { discRadius, discsLeft, startTumble, type TumbleConfig } from '../src/engine/tumble.ts';
+import { createRng } from '../src/engine/rng.ts';
+import { canDrop, discRadius, discsLeft, dropDisc, startTumble, stepTumble, type TumbleConfig, type TumbleState } from '../src/engine/tumble.ts';
 import { play, random, simple } from '../scripts/tumble/players.ts';
 
 const JAR = RULES.tumble;
@@ -82,6 +83,40 @@ describe('the stage table', () => {
     expect(state.status).toBe('out-of-discs');
     expect(state.discs.every((d) => d.calm >= JAR.sleepSteps)).toBe(false);
     expect(state.steps - state.dropStep).toBeGreaterThan(JAR.restSteps);
+    expect(state.steps - state.dropStep).toBeLessThanOrEqual(JAR.restLimitSteps);
+  });
+
+  describe('the verdict of a pile that creeps on', () => {
+    /** Drops at the seeded stream's x whenever a drop is allowed, to the verdict; the steps of its merges come with it. */
+    const dropToVerdict = (number: number, seed: number): { readonly state: TumbleState; readonly merges: readonly number[] } => {
+      const stage = STAGES[number - 1];
+      const rng = createRng(seed);
+      const merges: number[] = [];
+      let state = startStage(stage);
+      while (state.status === 'playing') {
+        if (canDrop(state)) state = dropDisc(state, rng.next() * stage.width);
+        const result = stepTumble(state);
+        state = result.state;
+        if (result.events.some((e) => e.kind === 'merge')) merges.push(state.steps);
+      }
+      return { state, merges };
+    };
+
+    it('comes after a merge the pile still made more than restSteps after its last disc was down', () => {
+      const { state, merges } = dropToVerdict(7, 5657);
+      const late = merges.filter((step) => step > state.dropStep + JAR.restSteps);
+      expect(late.length).toBeGreaterThan(0);
+      expect(state.status).toBe('out-of-discs');
+      expect(state.steps).toBeGreaterThan(late[late.length - 1]);
+    });
+
+    it('ends a pile that never settles restLimitSteps after the last drop, and gives the same verdict again', () => {
+      const { state } = dropToVerdict(9, 5256);
+      expect(state.status).toBe('out-of-discs');
+      expect(state.discs.every((d) => d.calm >= JAR.sleepSteps)).toBe(false);
+      expect(state.steps - state.dropStep).toBe(JAR.restLimitSteps + 1);
+      expect(dropToVerdict(9, 5256).state).toEqual(state);
+    });
   });
 
   it('builds the engine config from the stage', () => {

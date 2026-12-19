@@ -121,6 +121,7 @@ describe('Tumble words', () => {
   it('keep the rules lines under the length that fits a small phone', () => {
     expect(TUMBLE_RULES.length).toBeLessThanOrEqual(MAX_LEGEND_LENGTH);
     expect(STAGE_RULES.length).toBeLessThanOrEqual(MAX_LEGEND_LENGTH);
+    expect(STAGE_RULES).toBe('Equal discs merge into the next number. A 10 bursts. Reach the goal before the discs run out or the jar overflows.');
   });
 
   it('state a goal with its progress only when it asks for more than one, and never past the count', () => {

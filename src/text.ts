@@ -91,7 +91,7 @@ export const flowTotalsText = (totalTens: number, swipes: number): string => `${
 export const TUMBLE_RULES = 'Drop discs. Two of the same number merge into the next. A 10 bursts and clears the discs around it. Do not let the jar overflow.';
 
 /** The one rules line under a stage's jar. */
-export const STAGE_RULES = 'Equal discs merge into the next number. A 10 bursts and clears the discs around it. Reach the goal before you run out.';
+export const STAGE_RULES = 'Equal discs merge into the next number. A 10 bursts. Reach the goal before the discs run out or the jar overflows.';
 
 /** What a Tumble run made in all, for the dialog and a screen reader. */
 export const tumbleTotalsText = (tens: number, highest: number): string => `${plural(tens, 'ten')} made. Highest number: ${highest}.`;

@@ -27,8 +27,9 @@ touching input or rendering.
   (goal, discs, jar width, starting discs, drop numbers and weights, seed, star thresholds) are one
   table in `src/engine/tumble-stages.ts`, so a later round retunes the ladder without touching the
   physics, input or rendering. After changing either, run `npm run tumble:sim` and set each stage's
-  budget and star thresholds from its numbers (two stars at the simple player's median discs left,
-  three at its best quarter).
+  budget and star thresholds from the output of `npm run tumble:sim 200`: two stars at the simple
+  player's median discs left, three at its best quarter, or one more than the two-star value where
+  those are equal.
 - **Presentation tuning** (swipe thresholds, animation time, search slice
   sizes, star timing, how long the Flow round notice stays, vibration patterns,
   audio) lives in `src/config.ts`.

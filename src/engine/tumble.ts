@@ -71,6 +71,13 @@ export interface Disc {
   readonly fresh: boolean;
 }
 
+/** Where a disc was when the wait for rest last began. */
+export interface RestMark {
+  readonly id: number;
+  readonly x: number;
+  readonly y: number;
+}
+
 export interface TumbleState {
   readonly config: TumbleConfig;
   readonly discs: readonly Disc[];
@@ -100,6 +107,10 @@ export interface TumbleState {
   /** Steps in a row that a disc has been over the danger line. */
   readonly dangerSteps: number;
   readonly nextId: number;
+  /** The step the wait for rest began; the wait starts again whenever a disc strays from its mark or a merge or burst happens. */
+  readonly restSince: number;
+  /** The discs' positions when the wait began; empty while the stage is not waiting. */
+  readonly restMarks: readonly RestMark[];
   /** `won` keeps stepping so a made 10 can burst; the two losses end the stepping. */
   readonly status: TumbleStatus;
 }
@@ -188,6 +199,8 @@ export function startTumble(seed: number, config: TumbleConfig = ENDLESS): Tumbl
     dropStep: 0,
     dangerSteps: 0,
     nextId: 1,
+    restSince: 0,
+    restMarks: [],
     status: 'playing',
   };
   return config.start.length === 0 ? fresh : withStartDiscs(fresh);
@@ -224,9 +237,9 @@ export function tumbleStars(state: TumbleState): number {
   return left >= three ? 3 : left >= two ? 2 : 1;
 }
 
-/** Drops the held disc at `x` (clamped to fit). Nothing happens during the cooldown, with no discs left or after the end; a drop onto a full jar ends the run. */
+/** Drops the held disc at `x` (clamped to fit). Nothing happens for an `x` that is not a finite number, during the cooldown, with no discs left or after the end; a drop onto a full jar ends the run. */
 export function dropDisc(state: TumbleState, x: number): TumbleState {
-  if (!canDrop(state)) return state;
+  if (!canDrop(state) || !Number.isFinite(x)) return state;
   if (state.discs.length >= T.maxDiscs) return { ...state, status: 'overflow' };
   const { budget, dropWeights, jarWidth } = state.config;
   const r = discRadius(state.held);
@@ -447,6 +460,16 @@ function shove(discs: readonly Mut[], x: number, y: number, from: number, range:
   }
 }
 
+/** Whether the wait for rest must begin again: it has no marks yet, a merge or burst happened, or a disc is more than `restShift` from its mark. */
+function strayed(discs: readonly Disc[], marks: readonly RestMark[], events: readonly TumbleEvent[]): boolean {
+  if (marks.length !== discs.length || events.some((e) => e.kind === 'merge' || e.kind === 'burst')) return true;
+  const byId = new Map(marks.map((m) => [m.id, m]));
+  return discs.some((d) => {
+    const mark = byId.get(d.id);
+    return !mark || (d.x - mark.x) ** 2 + (d.y - mark.y) ** 2 > T.restShift * T.restShift;
+  });
+}
+
 /** Advances the world by one fixed step. A lost run no longer moves; a won one goes on so a made 10 can burst. */
 export function stepTumble(state: TumbleState): TumbleStep {
   if (isLost(state)) return { state, events: [] };
@@ -549,14 +572,19 @@ export function stepTumble(state: TumbleState): TumbleStep {
   if (status === 'playing' && config.goal && made >= config.goal.count) status = 'won';
 
   // A won run cannot overflow. A stage with no discs left is lost once the pile is at rest with nothing burning, unless it rests over the line, which overflows.
-  // A pile that never quite sleeps counts as at rest when nothing has dropped or merged for `restSteps`.
+  // A pile that never quite sleeps is at rest once `restSteps` pass with no disc more than `restShift` from where the wait began, and always `restLimitSteps` after the last drop.
   const inDanger = status === 'playing' && discs.some((d) => !d.fresh && d.y - discRadius(d.n) < config.dangerY);
   const dangerSteps = inDanger ? state.dangerSteps + 1 : 0;
   if (inDanger !== state.dangerSteps > 0) events.push({ kind: 'danger', on: inDanger });
+  let { restSince, restMarks } = state;
   if (status === 'playing' && dangerSteps > T.graceSteps) status = 'overflow';
-  else if (status === 'playing' && discsLeft(state) === 0 && dangerSteps === 0 && discs.every((d) => d.fuse < 0) && (discs.every(isAsleep) || steps - Math.max(state.dropStep, chainStep) > T.restSteps)) {
-    status = 'out-of-discs';
-  }
+  else if (status === 'playing' && discsLeft(state) === 0 && dangerSteps === 0 && discs.every((d) => d.fuse < 0)) {
+    if (discs.every(isAsleep) || steps - state.dropStep > T.restLimitSteps) status = 'out-of-discs';
+    else if (strayed(discs, restMarks, events)) {
+      restSince = steps;
+      restMarks = discs.map(({ id, x, y }) => ({ id, x, y }));
+    } else if (steps - restSince > T.restSteps) status = 'out-of-discs';
+  } else if (restMarks.length > 0) restMarks = [];
 
   return {
     state: {
@@ -570,6 +598,8 @@ export function stepTumble(state: TumbleState): TumbleStep {
       longestChain,
       chainStep,
       nextId,
+      restSince,
+      restMarks,
       steps,
       cooldown: Math.max(0, state.cooldown - 1),
       dangerSteps,
