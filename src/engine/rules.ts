@@ -93,9 +93,9 @@ export const RULES = {
     /** The endless jar drops the numbers 1 to dropWeights.length, each as often as its weight says; a stage sets its own in `src/engine/tumble-stages.ts`. */
     dropWeights: [6, 5, 4, 3, 2, 1],
     /** After a stage's last disc, a pile still awake counts as at rest once this many steps pass with no disc moved more than restShift (jar units) from where the wait began; a merge or burst begins the wait again. */
-    restSteps: 1200,
+    restSteps: 600,
     restShift: 0.5,
-    /** Steps after a stage's last drop at which a pile still awake counts as at rest whatever it is doing. */
+    /** Steps after a stage's last drop at which a pile still awake counts as at rest whatever it is doing (30 seconds at 120 steps a second). */
     restLimitSteps: 3600,
     /** Stages not yet won that are open to play at once. */
     openStages: 1,
