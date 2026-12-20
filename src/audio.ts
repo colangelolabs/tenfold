@@ -39,6 +39,11 @@ export function playMove(): void {
   tone(CONFIG.audio.baseHz / 2, 0.06, 0.08);
 }
 
+/** A dull thud for a disc landing, louder for a harder hit (`speed` in jar units per second). */
+export function playThud(speed: number): void {
+  tone(CONFIG.audio.baseHz / 3, 0.09, Math.min(0.14, 0.03 + speed / 4000));
+}
+
 /** One note for a pair that clears, a step higher for each clear in a row before it (`chain`). */
 export function playClear(chain: number): void {
   const { clearSemitones } = CONFIG.audio;
