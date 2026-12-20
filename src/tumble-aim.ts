@@ -7,6 +7,7 @@
  * the stretch began returns to placing, and lifting while placing is a straight drop.
  * The keyboard sets the same two things, a direction and a power, by key presses.
  * Pointer positions are CSS pixels, so a thumb has the same room on every jar size.
+ * An aim belongs to the pointer that pressed: a second finger or a palm that touches meanwhile is ignored, and so is the lift of a pointer that does not own the aim.
  */
 import { CONFIG } from './config.ts';
 import { RULES } from './engine/rules.ts';
@@ -19,6 +20,8 @@ export interface Point {
 }
 
 export interface Aim {
+  /** The pointer that owns this aim; events of any other pointer change nothing. */
+  readonly pointerId: number;
   /** Where the pointer went down. */
   readonly press: Point;
   /** Where the pointer is now. */
@@ -42,10 +45,16 @@ const PULL = 1;
 /** The pull, in CSS pixels, that is full power on a screen `screenWidth` pixels wide. */
 export const fullPullPx = (screenWidth: number): number => Math.min(AIM.fullPullMaxPx, Math.max(AIM.fullPullMinPx, AIM.fullPullShare * screenWidth));
 
-export const startAim = (px: number, py: number, jarX: number): Aim => ({ press: { x: px, y: py }, pointer: { x: px, y: py }, anchor: null, x: jarX });
+/** Whether `aim` is live and belongs to `pointerId`. */
+export const ownsAim = (aim: Aim | null, pointerId: number): aim is Aim => aim !== null && aim.pointerId === pointerId;
 
-/** The aim after the pointer moves to (px, py), which is `jarX` in jar units across. */
-export function moveAim(aim: Aim, px: number, py: number, jarX: number): Aim {
+/** The aim after pointer `pointerId` goes down at (px, py), which is `jarX` in jar units across: a live aim stays as it is, whoever presses. */
+export const startAim = (aim: Aim | null, pointerId: number, px: number, py: number, jarX: number): Aim =>
+  aim ?? { pointerId, press: { x: px, y: py }, pointer: { x: px, y: py }, anchor: null, x: jarX };
+
+/** The aim after pointer `pointerId` moves to (px, py), which is `jarX` in jar units across; a pointer that does not own the aim changes nothing. */
+export function moveAim(aim: Aim, pointerId: number, px: number, py: number, jarX: number): Aim {
+  if (aim.pointerId !== pointerId) return aim;
   const pointer = { x: px, y: py };
   if (aim.anchor === null) {
     const armed = Math.abs(py - aim.press.y) >= AIM.armPx;
@@ -62,6 +71,9 @@ export function throwOf(degrees: number, power: number): Throw {
   const speed = power * RULES.tumble.throwMaxSpeed;
   return { vx: PULL * Math.cos(radians) * speed, vy: PULL * Math.sin(radians) * speed, power };
 }
+
+/** The aim after pointer `pointerId` is cancelled or loses its capture: gone when it owns the aim, else untouched. */
+export const cancelAim = (aim: Aim | null, pointerId: number): Aim | null => (ownsAim(aim, pointerId) ? null : aim);
 
 /** The throw this aim makes if the pointer lifts now, for a screen whose full pull is `fullPull` pixels; null while placing. */
 export function aimThrow(aim: Aim, fullPull: number): Throw | null {
@@ -80,9 +92,6 @@ export interface KeyAim {
   readonly power: number;
 }
 
-/** The weakest power a key can set, the least that is still a throw. */
-const KEY_MIN_POWER = 0.1;
-
 export const startKeyAim = (): KeyAim => ({ degrees: 90, power: AIM.keyStartPower });
 
 const round = (value: number, places: number): number => Math.round(value * 10 ** places) / 10 ** places;
@@ -96,7 +105,7 @@ export const turnKeyAim = (aim: KeyAim, steps: number, fine: boolean): KeyAim =>
 /** The aim after `steps` key presses of more (positive) or less (negative) power, finely when `fine`. */
 export const powerKeyAim = (aim: KeyAim, steps: number, fine: boolean): KeyAim => ({
   ...aim,
-  power: round(Math.min(1, Math.max(KEY_MIN_POWER, aim.power + steps * (fine ? AIM.keyFinePowerStep : AIM.keyPowerStep))), 4),
+  power: round(Math.min(1, Math.max(AIM.keyMinPower, aim.power + steps * (fine ? AIM.keyFinePowerStep : AIM.keyPowerStep))), 4),
 });
 
 /** The throw a key aim makes: the one a pointer pull of the same direction and power makes. */

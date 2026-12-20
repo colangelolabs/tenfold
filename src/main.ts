@@ -16,7 +16,7 @@ import { DAILY_POOL } from './levels/daily-pool.ts';
 import { LEVELS } from './levels/levels.ts';
 import { levelState, nextLevel, nextStage, nextTrick, recordDaily, recordEndless, recordFlow, recordSolve, recordStage, recordTrick, stageState, trickState, tumbleStarCount } from './progress.ts';
 import { BoardView } from './render.ts';
-import { type Aim, aimThrow, fullPullPx, type KeyAim, keyThrow, moveAim, powerKeyAim, startAim, startKeyAim, type Throw, turnKeyAim } from './tumble-aim.ts';
+import { type Aim, aimThrow, cancelAim, fullPullPx, type KeyAim, keyThrow, moveAim, ownsAim, powerKeyAim, startAim, startKeyAim, type Throw, turnKeyAim } from './tumble-aim.ts';
 import { type AimView, TumbleView } from './tumble-view.ts';
 import { resultText, shareResult } from './share.ts';
 import { dropLegacyScores, loadProgress, saveProgress } from './storage.ts';
@@ -643,6 +643,7 @@ function stopTumble(): void {
   tumble = null;
   tumbleStage = null;
   queuedThrow = null;
+  previewKey = '';
   aim = null;
   keyAim = null;
   aimSpoken = '';
@@ -885,29 +886,29 @@ function wireJar(): void {
   const jarX = (px: number, py: number): number => tumbleView.worldPoint(px, py).x;
   canvas.addEventListener('pointerdown', (event) => {
     if (!tumble || tumble.status !== 'playing' || dialog || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    const pressed = startAim(aim, event.pointerId, event.clientX, event.clientY, jarX(event.clientX, event.clientY));
+    if (pressed === aim) return;
+    aim = pressed;
     keyAim = null;
-    aim = startAim(event.clientX, event.clientY, jarX(event.clientX, event.clientY));
     canvas.setPointerCapture(event.pointerId);
     aimTo(aim.x);
   });
   canvas.addEventListener('pointermove', (event) => {
-    if (!aim) return;
-    aim = moveAim(aim, event.clientX, event.clientY, jarX(event.clientX, event.clientY));
+    if (!ownsAim(aim, event.pointerId)) return;
+    aim = moveAim(aim, event.pointerId, event.clientX, event.clientY, jarX(event.clientX, event.clientY));
     aimTo(aim.x);
     noteAim();
   });
   canvas.addEventListener('pointerup', (event) => {
-    if (!aim) return;
-    aim = moveAim(aim, event.clientX, event.clientY, jarX(event.clientX, event.clientY));
+    if (!ownsAim(aim, event.pointerId)) return;
+    aim = moveAim(aim, event.pointerId, event.clientX, event.clientY, jarX(event.clientX, event.clientY));
     aimTo(aim.x);
     const stretch = aimedThrow();
     aim = null;
     if (stretch) releaseDisc(aimX, stretch.vx, stretch.vy);
     else releaseDisc(aimX);
   });
-  canvas.addEventListener('pointercancel', () => {
-    aim = null;
-  });
+  for (const type of ['pointercancel', 'lostpointercapture']) canvas.addEventListener(type, (event) => (aim = cancelAim(aim, (event as PointerEvent).pointerId)));
   canvas.addEventListener('keydown', (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey || !tumble || tumble.status !== 'playing' || dialog) return;
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;

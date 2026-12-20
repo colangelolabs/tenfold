@@ -38,7 +38,7 @@ export const CONFIG = {
      * coming back within cancelPx of where the stretch began cancels it, and a pull of the full length is full power. The full length is
      * fullPullShare of the screen's width, kept between fullPullMinPx and fullPullMaxPx. From the keyboard, each turn key press turns the throw by
      * keyTurnDegrees (keyFineDegrees with Shift), each power key press changes its power by keyPowerStep (keyFinePowerStep with Shift) of full power
-     * from the keyStartPower it begins at, and the line is drawn keyLineUnits long at full power.
+     * from the keyStartPower it begins at, down to keyMinPower, the least that is still a throw, and the line is drawn keyLineUnits long at full power.
      */
     aim: {
       armPx: 16,
@@ -51,6 +51,7 @@ export const CONFIG = {
       keyPowerStep: 0.05,
       keyFinePowerStep: 0.01,
       keyStartPower: 0.6,
+      keyMinPower: 0.1,
       keyLineUnits: 40,
     },
     /** Silence after an aim key press before the new direction and power are spoken. */

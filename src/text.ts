@@ -1,5 +1,6 @@
 /** Words for what the game shows and says: stars, cells, the result of a swipe, hints and streaks. */
 import { type Board, type Dir, type Level, digitOf, DOUBLER, EMPTY, isFrozen, STONE, WALL, WILD } from './engine/board.ts';
+import { RULES } from './engine/rules.ts';
 import type { Outcome, Refusal } from './engine/swipe.ts';
 import type { Obstacle } from './engine/tumble.ts';
 
@@ -140,10 +141,10 @@ export const stageMadeText = (goal: { readonly count: number }, made: number): s
 /** What a won stage left over. */
 export const stageLeftOverText = (left: number): string => (left === 0 ? 'Won with the last disc.' : `${plural(left, 'disc')} left over.`);
 
-/** The words for where an obstacle sits in a jar `width` units wide and 150 tall: "upper left", "middle", "bottom right". */
+/** The words for where an obstacle sits in a jar `width` units wide and `RULES.tumble.jarHeight` tall: "upper left", "middle", "bottom right". */
 function placeText(x: number, y: number, width: number): string {
   const across = x < width / 3 ? 'left' : x > (2 * width) / 3 ? 'right' : '';
-  const down = y < 150 / 3 ? 'upper' : y > 100 ? 'lower' : '';
+  const down = y < RULES.tumble.jarHeight / 3 ? 'upper' : y > (2 * RULES.tumble.jarHeight) / 3 ? 'lower' : '';
   return across === '' && down === '' ? 'middle' : [down, across].filter(Boolean).join(' ');
 }
 
