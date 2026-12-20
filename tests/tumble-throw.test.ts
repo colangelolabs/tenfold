@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { createRng } from '../src/engine/rng.ts';
 import { RULES } from '../src/engine/rules.ts';
 import { startStage, STAGES, stageConfig, TRICK_SHOTS } from '../src/engine/tumble-stages.ts';
 import {
@@ -55,13 +54,6 @@ function play(stage: (typeof TRICK_SHOTS)[number], throws: readonly (readonly [n
   for (let i = 0; i < 2400 && state.status === 'playing' && !asleep(state); i++) state = stepTumble(state).state;
   return state;
 }
-
-/** One throw that wins each trick shot: x along the top, direction in degrees (90 is down), speed. */
-const SOLUTIONS: Record<string, readonly (readonly [number, number, number])[]> = {
-  Bank: [[20, 120, 320]],
-  Knock: [[78, 160, 290]],
-  Pegs: [[8, 118, 340]],
-};
 
 describe('throwing', () => {
   it('is a straight drop when the vector is zero or too short, exactly as dropping', () => {
@@ -209,6 +201,35 @@ describe('the play area', () => {
     expect(faults).toEqual([]);
   });
 
+  it('holds a disc thrown at full speed at the ends of a shelf and of a ramp, from every side, and at the wall behind a shelf end', () => {
+    const faults: string[] = [];
+    const ends: [string, Obstacle][] = [
+      ['shelf', shelf(30, 70, 70, 70)],
+      ['ramp', shelf(20, 50, 80, 90)],
+      ['divider', shelf(50, 60, 50, 150)],
+      ['wall shelf', shelf(0, 70, 40, 70)],
+    ];
+    for (const n of [1, 5, 9]) {
+      for (const [label, o] of ends) {
+        for (const [px, py] of [[o.x1, o.y1], [o.x2, o.y2]]) {
+          for (let degrees = 0; degrees < 360; degrees += 30) {
+            // Start a short way from the end cap on the side the throw comes from, aimed at the cap.
+            const [dx, dy] = toward(degrees + 180, 1);
+            const gap = discRadius(n) + o.r + 6;
+            const x = Math.min(JAR.jarWidth - discRadius(n), Math.max(discRadius(n), px + dx * gap));
+            const y = Math.min(JAR.jarHeight - discRadius(n), Math.max(discRadius(n) + JAR.ceilingY, py + dy * gap));
+            if (coreDistance(o, x, y) < discRadius(n) + o.r + 1) continue;
+            const [vx, vy] = toward(degrees, JAR.maxSpeed);
+            const start = withHeld(n, [disc(1, n, x, y, { vx, vy })], [o]);
+            const fault = strays(start, 120);
+            if (fault) faults.push(`${label} end ${px},${py} n ${n} at ${degrees}: ${fault}`);
+          }
+        }
+      }
+    }
+    expect(faults).toEqual([]);
+  });
+
   it('holds discs bounced up above the jar under the ceiling, the side walls reaching up to it', () => {
     const blast = withHeld(3, [disc(1, 3, 50, 20, { vy: -JAR.maxSpeed }), disc(2, 6, 10, 15, { vx: -300, vy: -300 })]);
     expect(strays(blast, 300)).toBeNull();
@@ -243,6 +264,15 @@ describe('obstacles', () => {
     expect(d.x).toBeGreaterThan(55);
   });
 
+  it('roll a disc down a ramp and off its low end, and hold one that lands on a very gentle slope, asleep', () => {
+    const ramp = (degrees: number): Obstacle => shelf(20, 60, 80, 60 + Math.tan((degrees * Math.PI) / 180) * 60);
+    const rolled = advance(dropDisc(withHeld(4, [], [ramp(15)]), 50), 900).state.discs[0];
+    expect([rolled.y > 130, rolled.calm]).toEqual([true, JAR.sleepSteps]);
+    expect(rolled.x).toBeGreaterThan(70);
+    const gentle = advance(dropDisc(withHeld(4, [], [ramp(3)]), 50), 900).state.discs[0];
+    expect([gentle.calm, gentle.y < 60, Math.abs(gentle.x - 50) < 5]).toEqual([JAR.sleepSteps, true, true]);
+  });
+
   it('hold a disc that rests between two pegs, asleep, where it was put', () => {
     const r = discRadius(5);
     const rest = 100 - Math.sqrt((r + 3) ** 2 - 8 ** 2);
@@ -269,53 +299,6 @@ describe('obstacles', () => {
       for (const [i, s] of stage.start.entries()) expect(Math.hypot(state.discs[i].x - s.x, (state.discs[i].y - (s.y ?? state.discs[i].y)))).toBeLessThan(1.5);
       expect(state.dangerSteps).toBe(0);
     }
-  });
-});
-
-describe('the trick shots', () => {
-  it('are numbered after the twelve stages, each with obstacles, a small budget and a fixed seed of its own', () => {
-    expect(TRICK_SHOTS.map((s) => s.number)).toEqual(Array.from({ length: TRICK_SHOTS.length }, (_, i) => STAGES.length + 1 + i));
-    for (const stage of TRICK_SHOTS) {
-      expect([stage.name, (stage.obstacles?.length ?? 0) > 0, stage.budget <= 5]).toEqual([stage.name, true, true]);
-      expect(stageConfig(stage).obstacles).toBe(stage.obstacles);
-    }
-    expect(new Set([...STAGES, ...TRICK_SHOTS].map((s) => s.seed)).size).toBe(STAGES.length + TRICK_SHOTS.length);
-  });
-
-  it('each have a scripted throw that wins', () => {
-    for (const stage of TRICK_SHOTS) {
-      const throws = SOLUTIONS[stage.name ?? ''];
-      expect([stage.name, throws !== undefined]).toEqual([stage.name, true]);
-      expect([stage.name, play(stage, throws).status]).toEqual([stage.name, 'won']);
-    }
-  });
-
-  it('are not won by a straight drop from any spot of a coarse grid, or by a throw straight along the top', () => {
-    for (const stage of TRICK_SHOTS) {
-      const wins: number[] = [];
-      for (let x = 6; x <= 94; x += 4) if (play(stage, [[x, 90, 0]]).status === 'won') wins.push(x);
-      expect([stage.name, wins]).toEqual([stage.name, []]);
-      expect([stage.name, play(stage, [[50, 0, 100]]).status === 'won']).toEqual([stage.name, false]);
-    }
-  });
-
-  it('keep every disc inside the jar and under the speed limit whatever is thrown', () => {
-    const faults: string[] = [];
-    for (const stage of TRICK_SHOTS) {
-      const rng = createRng(stage.seed);
-      let state = startStage(stage);
-      for (let i = 0; i < 40_000 && state.status === 'playing'; i++) {
-        if (canDrop(state)) state = throwDisc(state, rng.next() * stage.width, (rng.next() - 0.5) * 2 * JAR.throwMaxSpeed, (rng.next() - 0.5) * 2 * JAR.throwMaxSpeed);
-        state = stepTumble(state).state;
-        for (const d of state.discs) {
-          const inside = d.x >= d.r - 1e-6 && d.x <= stage.width - d.r + 1e-6 && d.y <= JAR.jarHeight - d.r + 1e-6 && d.y >= JAR.ceilingY + d.r - 1e-6;
-          if (!inside || ![d.x, d.y, d.vx, d.vy, d.angle].every(Number.isFinite) || Math.hypot(d.vx, d.vy) > JAR.maxSpeed + 1e-6) faults.push(`${stage.name} step ${state.steps}: disc ${d.id} at ${d.x}, ${d.y}`);
-        }
-        if (faults.length > 3) break;
-      }
-      if (state.status === 'playing') faults.push(`${stage.name}: no verdict`);
-    }
-    expect(faults).toEqual([]);
   });
 });
 

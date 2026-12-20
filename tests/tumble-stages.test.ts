@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { RULES } from '../src/engine/rules.ts';
-import { STAGES, stageConfig, startStage } from '../src/engine/tumble-stages.ts';
+import { MAX_HINT, STAGES, stageConfig, startStage } from '../src/engine/tumble-stages.ts';
 import { createRng } from '../src/engine/rng.ts';
-import { canDrop, discRadius, discsLeft, dropDisc, ENDLESS, startTumble, stepTumble, type TumbleConfig, type TumbleState } from '../src/engine/tumble.ts';
-import { play, random, simple } from '../scripts/tumble/players.ts';
+import { canDrop, discRadius, discsLeft, dropDisc, ENDLESS, startTumble, stepTumble, type TumbleConfig, type TumbleState, tumbleStars } from '../src/engine/tumble.ts';
+import { play, simple, thrower } from '../scripts/tumble/players.ts';
 
 const JAR = RULES.tumble;
 /** How many attempts the simple player gets to win a stage before the test calls it unwinnable. */
 const TRIES = 30;
+/** How many more the thrower gets on a stage the simple player did not win. */
+const THROWER_TRIES = 12;
 /** The most discs a stage may give, so a stage takes minutes and not longer. */
 const MAX_BUDGET = 80;
 
@@ -40,6 +42,20 @@ describe('the stage table', () => {
     }
   });
 
+  it('lays its obstacles inside the jar, none before the fifth stage, and keeps its hint to a line', () => {
+    for (const stage of STAGES) {
+      const label = `stage ${stage.number}`;
+      const obstacles = stage.obstacles ?? [];
+      expect([label, obstacles.length === 0 || stage.number >= 5]).toEqual([label, true]);
+      for (const o of obstacles) {
+        const reachesIn = [o.x1, o.x2].some((x) => x >= 0 && x <= stage.width);
+        const inside = reachesIn && [o.x1, o.x2].every((x) => x >= -12 && x <= stage.width + 12) && [o.y1, o.y2].every((y) => y > JAR.dangerY && y <= JAR.jarHeight) && o.r > 0;
+        expect([label, inside]).toEqual([label, true]);
+      }
+      expect([label, (stage.hint ?? '').length <= MAX_HINT]).toEqual([label, true]);
+    }
+  });
+
   it('asks for more as it goes: a goal of 10 by the fifth stage, two by the tenth and three at the last', () => {
     expect(STAGES[0].goal).toEqual({ n: 6, count: 1 });
     expect(STAGES[4].goal).toEqual({ n: 10, count: 1 });
@@ -68,13 +84,22 @@ describe('the stage table', () => {
     for (const stage of STAGES) expect(startStage(stage)).toEqual(startStage(stage));
   });
 
-  it('can be won: the simple player wins every stage within a bounded number of tries', () => {
+  it('can earn three stars: the thrower does it within twenty tries on the first four stages', () => {
+    for (const stage of STAGES.slice(0, 4)) {
+      let best = 0;
+      for (let k = 0; k < 20 && best < 3; k++) best = Math.max(best, tumbleStars(play(startStage(stage), thrower, stage.number * 1009 + k * 7919).state));
+      expect([`stage ${stage.number}`, best]).toEqual([`stage ${stage.number}`, 3]);
+    }
+  }, 30_000);
+
+  it('can be won: the simple player or, where drops alone are hard, the thrower wins every stage within a bounded number of tries', () => {
     for (const stage of STAGES) {
       let wins = 0;
       for (let k = 0; k < TRIES && wins === 0; k++) wins += play(startStage(stage), simple(3), stage.number * 1009 + k * 7919).state.status === 'won' ? 1 : 0;
+      for (let k = 0; k < THROWER_TRIES && wins === 0; k++) wins += play(startStage(stage), thrower, stage.number * 1009 + k * 7919).state.status === 'won' ? 1 : 0;
       expect([`stage ${stage.number}`, wins]).toEqual([`stage ${stage.number}`, 1]);
     }
-  });
+  }, 60_000);
 
   describe('the pile after the last disc', () => {
     /** Plays random drops at the seeded stream's x to the verdict; the steps of the last drop and of the verdict come with it. */
@@ -108,7 +133,7 @@ describe('the stage table', () => {
 
   it('builds the engine config from the stage', () => {
     const stage = STAGES[6];
-    expect(stageConfig(stage)).toEqual({ jarWidth: stage.width, dangerY: JAR.dangerY, dropWeights: stage.weights, goal: stage.goal, budget: stage.budget, start: stage.start, stars: stage.stars });
+    expect(stageConfig(stage)).toEqual({ jarWidth: stage.width, dangerY: JAR.dangerY, dropWeights: stage.weights, goal: stage.goal, budget: stage.budget, start: stage.start, obstacles: stage.obstacles, stars: stage.stars });
   });
 });
 

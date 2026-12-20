@@ -102,6 +102,8 @@ export const RULES = {
     restLimitSteps: 3600,
     /** Stages not yet won that are open to play at once. */
     openStages: 1,
+    /** Trick shots not yet won that are open to play at once. */
+    openTrickShots: 2,
     /** Steps after a drop before the next. */
     cooldownSteps: 36,
     /** Where the held disc hangs above the jar and a thrown disc leaves from (a negative y: the jar's top is 0). */

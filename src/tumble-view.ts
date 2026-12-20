@@ -49,11 +49,11 @@ interface Ring {
 
 const hueOf = (n: number): number => (n * HUE_STEP) % 360;
 
-/** What the player is aiming now: where the held disc hangs and, while a throw is stretched, the engine's preview of its path and the pull that makes it. */
+/** What the player is aiming now: where the held disc hangs and, while a throw is stretched, the engine's preview of its path and the pull that makes it, which ends at the finger (`finger`) or, from the keyboard, where the line stops. */
 export interface AimView {
   readonly x: number;
   readonly path: readonly { readonly x: number; readonly y: number }[] | null;
-  readonly pull: { readonly from: { readonly x: number; readonly y: number }; readonly to: { readonly x: number; readonly y: number }; readonly power: number } | null;
+  readonly pull: { readonly from: { readonly x: number; readonly y: number }; readonly to: { readonly x: number; readonly y: number }; readonly power: number; readonly finger: boolean } | null;
 }
 
 export class TumbleView {
@@ -102,7 +102,7 @@ export class TumbleView {
     this.height = box.height;
     this.canvas.width = Math.round(box.width * this.ratio);
     this.canvas.height = Math.round(box.height * this.ratio);
-    const pad = 12;
+    const pad = 6;
     const rows = JAR.jarHeight + FX.zoneHeight;
     this.scale = Math.min((box.width - 2 * pad) / this.jarWidth, (box.height - 2 * pad) / rows);
     this.left = (box.width - this.jarWidth * this.scale) / 2;
@@ -341,6 +341,11 @@ export class TumbleView {
         ctx.stroke();
         ctx.beginPath();
         ctx.arc(this.px(aim.pull.from.x), this.py(aim.pull.from.y), 5, 0, Math.PI * 2);
+        ctx.stroke();
+        // Where the finger is: a ring at the line's end, which the canvas clips when the finger is off it.
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(this.px(aim.pull.to.x), this.py(aim.pull.to.y), aim.pull.finger ? 13 : 6, 0, Math.PI * 2);
         ctx.stroke();
       } else {
         const landY = dropLanding(state, x);

@@ -3,6 +3,7 @@ import { LEVELS } from '../src/levels/levels.ts';
 import { DAILY_POOL } from '../src/levels/daily-pool.ts';
 import { parseBoard } from '../src/engine/board.ts';
 import {
+  aimText,
   burstText,
   dangerText,
   discsLeftText,
@@ -14,6 +15,7 @@ import {
   lineUnder,
   lostTitleText,
   mergeText,
+  obstaclesText,
   roundNoticeText,
   STAGE_RULES,
   stageGoalText,
@@ -21,6 +23,8 @@ import {
   stageLeftOverText,
   stageMadeText,
   stageOpenText,
+  trickLabel,
+  trickOpenText,
   TUMBLE_RULES,
   tumbleButtonLabel,
   tumbleStarsText,
@@ -149,9 +153,9 @@ describe('Tumble words', () => {
   });
 
   it('show the stars won out of the total on the Tumble button and say the same to a screen reader', () => {
-    expect(tumbleStarsText(7, 36)).toBe('★ 7/36');
-    expect(tumbleButtonLabel(7, 36)).toBe('Tumble, 7 of 36 stars');
-    expect(tumbleButtonLabel(0, 36)).toBe('Tumble');
+    expect(tumbleStarsText(7, 63)).toBe('★ 7/63');
+    expect(tumbleButtonLabel(7, 63)).toBe('Tumble, 7 of 63 stars');
+    expect(tumbleButtonLabel(0, 63)).toBe('Tumble');
   });
 
   it('say what is held and what follows, with the end of the discs', () => {
@@ -178,8 +182,42 @@ describe('Tumble words', () => {
   });
 
   it('say what the jar is and how to play it, and how a stage opens', () => {
-    expect(jarLabelText('Stage 2 jar')).toBe('Stage 2 jar. Left and Right move the disc, Space or Enter drops it, R restarts, Escape leaves.');
+    expect(jarLabelText('Stage 2 jar')).toBe(
+      'Stage 2 jar. Left and Right move the disc, Down drops it straight, A and D turn a throw, W and S set its power, Space or Enter throws it once aimed or drops it, R restarts, Escape cancels an aim or leaves.',
+    );
+    expect(jarLabelText('Stage 5 jar', 'Obstacles: a shelf, middle.')).toContain('Stage 5 jar. Obstacles: a shelf, middle. Left and Right move the disc');
     expect(stageOpenText(2, 'Make a 7', 18)).toBe('Stage 2. Make a 7. 18 discs.');
+    expect(trickOpenText('Bank', 'Make a 6', 3)).toBe('Trick shot Bank. Make a 6. 3 discs.');
+  });
+
+  it('label a trick shot button with its state and, once won, its stars', () => {
+    expect(trickLabel('Bank', 'won', 3)).toBe('Trick shot Bank, won, 3 stars');
+    expect(trickLabel('Bank', 'won', 1)).toBe('Trick shot Bank, won, 1 star');
+    expect(trickLabel('Knock', 'open', undefined)).toBe('Trick shot Knock, open');
+    expect(trickLabel('Lob', 'locked', undefined)).toBe('Trick shot Lob, locked');
+  });
+
+  it('say a throw in plain words: its direction from straight down, its side, and its power', () => {
+    expect(aimText(90, 0.6)).toBe('Aiming straight down, power 60 percent.');
+    expect(aimText(120, 0.85)).toBe('Aiming 30 degrees left of down, power 85 percent.');
+    expect(aimText(61, 1)).toBe('Aiming 29 degrees right of down, power 100 percent.');
+    expect(aimText(91, 0.1)).toBe('Aiming 1 degree left of down, power 10 percent.');
+    expect(aimText(180, 0.5)).toBe('Aiming level to the left, power 50 percent.');
+    expect(aimText(0, 0.5)).toBe('Aiming level to the right, power 50 percent.');
+    expect(aimText(-45, 0.3)).toBe('Aiming 45 degrees right of up, power 30 percent.');
+    expect(aimText(-135, 0.3)).toBe('Aiming 45 degrees left of up, power 30 percent.');
+  });
+
+  it('describe the obstacles of a jar in one sentence, by kind and place, left to right', () => {
+    const shelf = (x1: number, y1: number, x2: number, y2: number) => ({ x1, y1, x2, y2, r: 2 });
+    expect(obstaclesText([], 100)).toBe('');
+    expect(obstaclesText([shelf(46, 104, 102, 104)], 100)).toBe('Obstacles: a shelf, lower right.');
+    expect(obstaclesText([shelf(40, 30, 60, 30)], 100)).toBe('Obstacles: a shelf, upper.');
+    expect(obstaclesText([shelf(40, 75, 60, 75)], 100)).toBe('Obstacles: a shelf, middle.');
+    expect(obstaclesText([shelf(10, 60, 40, 100)], 100)).toBe('Obstacles: a ramp, left.');
+    expect(obstaclesText([shelf(50, 60, 50, 150)], 100)).toBe('Obstacles: a divider, lower.');
+    expect(obstaclesText([shelf(90, 20, 90, 20), shelf(10, 20, 10, 20)], 100)).toBe('Obstacles: a peg, upper left; and a peg, upper right.');
+    expect(obstaclesText([shelf(60, 120, 100, 120), shelf(4, 16, 4, 16), shelf(50, 80, 50, 140)], 100)).toBe('Obstacles: a peg, upper left; a divider, lower; and a shelf, lower right.');
   });
 
   it('sum an endless run up as its tens and highest number', () => {

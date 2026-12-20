@@ -33,8 +33,28 @@ export const CONFIG = {
     speakDelayMs: 450,
     /** Room above the jar for the held disc, in jar units. */
     zoneHeight: 30,
-    /** The throwing gesture, in jar units: sliding this far up or down from the press starts a throw, coming back within cancelUnits of where it began cancels it, and a pull of fullPullUnits is full power. */
-    aim: { armUnits: 9, cancelUnits: 5, fullPullUnits: 42 },
+    /**
+     * The throwing gesture, in CSS pixels so a thumb has the same room on every jar size: sliding armPx up or down from the press starts a throw,
+     * coming back within cancelPx of where the stretch began cancels it, and a pull of the full length is full power. The full length is
+     * fullPullShare of the screen's width, kept between fullPullMinPx and fullPullMaxPx. From the keyboard, each turn key press turns the throw by
+     * keyTurnDegrees (keyFineDegrees with Shift), each power key press changes its power by keyPowerStep (keyFinePowerStep with Shift) of full power
+     * from the keyStartPower it begins at, and the line is drawn keyLineUnits long at full power.
+     */
+    aim: {
+      armPx: 16,
+      cancelPx: 8,
+      fullPullShare: 0.6,
+      fullPullMinPx: 150,
+      fullPullMaxPx: 260,
+      keyTurnDegrees: 2,
+      keyFineDegrees: 0.5,
+      keyPowerStep: 0.05,
+      keyFinePowerStep: 0.01,
+      keyStartPower: 0.6,
+      keyLineUnits: 40,
+    },
+    /** Silence after an aim key press before the new direction and power are spoken. */
+    aimSpeakMs: 600,
     /** A disc moving faster than this (jar units a second) leaves a trail. */
     trailSpeed: 170,
     flashMs: 240,

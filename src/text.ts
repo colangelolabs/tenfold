@@ -1,6 +1,7 @@
 /** Words for what the game shows and says: stars, cells, the result of a swipe, hints and streaks. */
 import { type Board, type Dir, type Level, digitOf, DOUBLER, EMPTY, isFrozen, STONE, WALL, WILD } from './engine/board.ts';
 import type { Outcome, Refusal } from './engine/swipe.ts';
+import type { Obstacle } from './engine/tumble.ts';
 
 export const starsText = (stars: number): string => '★'.repeat(stars) + '☆'.repeat(3 - stars);
 
@@ -93,9 +94,6 @@ export const TUMBLE_RULES = 'Drop discs. Two of the same number merge into the n
 /** The one rules line under a stage's jar. */
 export const STAGE_RULES = 'Equal discs merge into the next number. A 10 bursts. Reach the goal before the discs run out or the jar overflows.';
 
-/** The line about throwing, after a jar's rules line. */
-export const THROW_RULES = 'Slide to place a disc and lift to drop it. To throw, slide up or down to stretch a line, then lift.';
-
 /** What a Tumble run made in all, for the dialog and a screen reader. */
 export const tumbleTotalsText = (tens: number, highest: number): string => `${plural(tens, 'ten')} made. Highest number: ${highest}.`;
 
@@ -113,7 +111,7 @@ export const discsLeftText = (left: number): string => (left === 0 ? 'No discs l
 export const stageLabel = (number: number, state: 'won' | 'open' | 'locked', stars: number | undefined): string =>
   `Stage ${number}, ${state === 'won' && stars !== undefined ? `won, ${plural(stars, 'star')}` : state}`;
 
-/** The Tumble button's line once stars are won: "★ 7/36". */
+/** The Tumble button's line once stars are won: "★ 7/63". */
 export const tumbleStarsText = (won: number, total: number): string => `★ ${won}/${total}`;
 
 /** The Tumble button's label for a screen reader. */
@@ -142,8 +140,49 @@ export const stageMadeText = (goal: { readonly count: number }, made: number): s
 /** What a won stage left over. */
 export const stageLeftOverText = (left: number): string => (left === 0 ? 'Won with the last disc.' : `${plural(left, 'disc')} left over.`);
 
-/** What the jar's canvas is and how to play it by keyboard, for a screen reader. */
-export const jarLabelText = (title: string): string => `${title}. Left and Right move the disc, Space or Enter drops it, R restarts, Escape leaves.`;
+/** The words for where an obstacle sits in a jar `width` units wide and 150 tall: "upper left", "middle", "bottom right". */
+function placeText(x: number, y: number, width: number): string {
+  const across = x < width / 3 ? 'left' : x > (2 * width) / 3 ? 'right' : '';
+  const down = y < 150 / 3 ? 'upper' : y > 100 ? 'lower' : '';
+  return across === '' && down === '' ? 'middle' : [down, across].filter(Boolean).join(' ');
+}
+
+/** What an obstacle is: a peg for a point, a divider for a steep segment, a shelf for a level one and a ramp for a slanted one. */
+function obstacleKind(o: Obstacle): string {
+  const dx = Math.abs(o.x2 - o.x1);
+  const dy = Math.abs(o.y2 - o.y1);
+  if (dx === 0 && dy === 0) return 'peg';
+  if (dy > 2 * dx) return 'divider';
+  return dy < dx / 4 ? 'shelf' : 'ramp';
+}
+
+/** The obstacles of a jar in one sentence, left to right then top to bottom: "Obstacles: a shelf, upper right, and a peg, upper left."; empty for none. */
+export function obstaclesText(obstacles: readonly Obstacle[], width: number): string {
+  if (obstacles.length === 0) return '';
+  const parts = [...obstacles]
+    .sort((a, b) => (a.x1 + a.x2) / 2 - (b.x1 + b.x2) / 2 || (a.y1 + a.y2) / 2 - (b.y1 + b.y2) / 2)
+    .map((o) => `a ${obstacleKind(o)}, ${placeText((o.x1 + o.x2) / 2, (o.y1 + o.y2) / 2, width)}`);
+  return `Obstacles: ${parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join('; ')}; and ${parts[parts.length - 1]}`}.`;
+}
+
+/** What the jar's canvas is and how to play it by keyboard, for a screen reader; the obstacles come first when it has any. */
+export const jarLabelText = (title: string, obstacles = ''): string =>
+  `${title}. ${obstacles ? `${obstacles} ` : ''}Left and Right move the disc, Down drops it straight, A and D turn a throw, W and S set its power, Space or Enter throws it once aimed or drops it, R restarts, Escape cancels an aim or leaves.`;
+
+/** A throw's direction and power in plain words, for a screen reader: "Aiming 30 degrees left of down, power 70 percent." `degrees` runs clockwise from right, 90 being down. */
+export function aimText(degrees: number, power: number): string {
+  const fromDown = Math.round((Math.acos(Math.max(-1, Math.min(1, Math.sin((degrees * Math.PI) / 180)))) * 180) / Math.PI);
+  const side = Math.cos((degrees * Math.PI) / 180) < 0 ? 'left' : 'right';
+  const direction = fromDown === 0 ? 'straight down' : fromDown === 90 ? `level to the ${side}` : fromDown < 90 ? `${plural(fromDown, 'degree')} ${side} of down` : `${plural(180 - fromDown, 'degree')} ${side} of up`;
+  return `Aiming ${direction}, power ${Math.round(power * 100)} percent.`;
+}
 
 /** The line a screen reader hears when a stage opens. */
 export const stageOpenText = (number: number, goal: string, discs: number): string => `Stage ${number}. ${goal}. ${plural(discs, 'disc')}.`;
+
+/** The line a screen reader hears when a trick shot opens. */
+export const trickOpenText = (name: string, goal: string, discs: number): string => `Trick shot ${name}. ${goal}. ${plural(discs, 'disc')}.`;
+
+/** What a trick shot's button says, for a screen reader: "Trick shot Bank, won, 2 stars", "Trick shot Knock, open", "Trick shot Dodge, locked". */
+export const trickLabel = (name: string, state: 'won' | 'open' | 'locked', stars: number | undefined): string =>
+  `Trick shot ${name}, ${state === 'won' && stars !== undefined ? `won, ${plural(stars, 'star')}` : state}`;

@@ -1,11 +1,12 @@
 /**
- * The gesture that places and throws a disc, in jar units. A press places the held
- * disc under the pointer's x, as it always has; sliding the pointer more than
- * `armUnits` up or down from where it was pressed starts a throw: the disc stays
- * where it was and the pointer stretches a line from there, whose direction is
- * the throw's direction and whose length, up to `fullPullUnits`, is its power.
- * Bringing the pointer back within `cancelUnits` of where the stretch began
- * returns to placing, and lifting while placing is a straight drop.
+ * The gestures that place and throw a disc. A press places the held disc under the
+ * pointer's x; sliding the pointer more than `armPx` up or down from where it was
+ * pressed starts a throw: the disc stays where it was and the pointer stretches a
+ * line from there, whose direction is the throw's direction and whose length, up to
+ * the full pull, is its power. Bringing the pointer back within `cancelPx` of where
+ * the stretch began returns to placing, and lifting while placing is a straight drop.
+ * The keyboard sets the same two things, a direction and a power, by key presses.
+ * Pointer positions are CSS pixels, so a thumb has the same room on every jar size.
  */
 import { CONFIG } from './config.ts';
 import { RULES } from './engine/rules.ts';
@@ -24,34 +25,79 @@ export interface Aim {
   readonly pointer: Point;
   /** Where the stretch began, which holds the disc's x until the throw is cancelled; null while placing. */
   readonly anchor: Point | null;
+  /** The jar x, in jar units, the disc hangs at: it follows the pointer while placing and holds from where the stretch began. */
+  readonly x: number;
+}
+
+/** What a throw is: a velocity in jar units a second and the share of full power. */
+export interface Throw {
+  readonly vx: number;
+  readonly vy: number;
+  readonly power: number;
 }
 
 /** Whether the throw points toward the pointer (1) or away from it (-1). */
 const PULL = 1;
 
-export const startAim = (x: number, y: number): Aim => ({ press: { x, y }, pointer: { x, y }, anchor: null });
+/** The pull, in CSS pixels, that is full power on a screen `screenWidth` pixels wide. */
+export const fullPullPx = (screenWidth: number): number => Math.min(AIM.fullPullMaxPx, Math.max(AIM.fullPullMinPx, AIM.fullPullShare * screenWidth));
 
-/** The aim after the pointer moves to (x, y). */
-export function moveAim(aim: Aim, x: number, y: number): Aim {
-  const pointer = { x, y };
+export const startAim = (px: number, py: number, jarX: number): Aim => ({ press: { x: px, y: py }, pointer: { x: px, y: py }, anchor: null, x: jarX });
+
+/** The aim after the pointer moves to (px, py), which is `jarX` in jar units across. */
+export function moveAim(aim: Aim, px: number, py: number, jarX: number): Aim {
+  const pointer = { x: px, y: py };
   if (aim.anchor === null) {
-    return Math.abs(y - aim.press.y) >= AIM.armUnits ? { ...aim, pointer, anchor: { x: aim.pointer.x, y: aim.press.y } } : { ...aim, pointer };
+    const armed = Math.abs(py - aim.press.y) >= AIM.armPx;
+    return armed ? { ...aim, pointer, anchor: { x: aim.pointer.x, y: aim.press.y } } : { ...aim, pointer, x: jarX };
   }
-  const dx = x - aim.anchor.x;
-  const dy = y - aim.anchor.y;
-  return dx * dx + dy * dy < AIM.cancelUnits * AIM.cancelUnits ? { ...aim, pointer, anchor: null } : { ...aim, pointer };
+  const dx = px - aim.anchor.x;
+  const dy = py - aim.anchor.y;
+  return dx * dx + dy * dy < AIM.cancelPx * AIM.cancelPx ? { ...aim, pointer, anchor: null, x: jarX } : { ...aim, pointer };
 }
 
-/** Where the held disc hangs under this aim. */
-export const aimX = (aim: Aim): number => (aim.anchor ?? aim.pointer).x;
+/** The velocity of a throw `degrees` clockwise from straight right (90 is straight down) at `power` of full. */
+export function throwOf(degrees: number, power: number): Throw {
+  const radians = (degrees * Math.PI) / 180;
+  const speed = power * RULES.tumble.throwMaxSpeed;
+  return { vx: PULL * Math.cos(radians) * speed, vy: PULL * Math.sin(radians) * speed, power };
+}
 
-/** The throw this aim makes if the pointer lifts now: a velocity and the share of full power; null while placing. */
-export function aimThrow(aim: Aim): { readonly vx: number; readonly vy: number; readonly power: number } | null {
+/** The throw this aim makes if the pointer lifts now, for a screen whose full pull is `fullPull` pixels; null while placing. */
+export function aimThrow(aim: Aim, fullPull: number): Throw | null {
   if (aim.anchor === null) return null;
   const dx = aim.pointer.x - aim.anchor.x;
   const dy = aim.pointer.y - aim.anchor.y;
   const length = Math.sqrt(dx * dx + dy * dy);
-  const power = Math.min(1, length / AIM.fullPullUnits);
+  const power = Math.min(1, length / fullPull);
   const speed = power * RULES.tumble.throwMaxSpeed;
   return { vx: ((PULL * dx) / length) * speed, vy: ((PULL * dy) / length) * speed, power };
 }
+
+/** A throw set by keys: a direction in degrees clockwise from straight right, from 0 (right) through 90 (down) to 180 (left), and a power of full. */
+export interface KeyAim {
+  readonly degrees: number;
+  readonly power: number;
+}
+
+/** The weakest power a key can set, the least that is still a throw. */
+const KEY_MIN_POWER = 0.1;
+
+export const startKeyAim = (): KeyAim => ({ degrees: 90, power: AIM.keyStartPower });
+
+const round = (value: number, places: number): number => Math.round(value * 10 ** places) / 10 ** places;
+
+/** The aim after `steps` key presses toward the left (positive) or the right (negative), finely when `fine`. */
+export const turnKeyAim = (aim: KeyAim, steps: number, fine: boolean): KeyAim => ({
+  ...aim,
+  degrees: round(Math.min(180, Math.max(0, aim.degrees + steps * (fine ? AIM.keyFineDegrees : AIM.keyTurnDegrees))), 2),
+});
+
+/** The aim after `steps` key presses of more (positive) or less (negative) power, finely when `fine`. */
+export const powerKeyAim = (aim: KeyAim, steps: number, fine: boolean): KeyAim => ({
+  ...aim,
+  power: round(Math.min(1, Math.max(KEY_MIN_POWER, aim.power + steps * (fine ? AIM.keyFinePowerStep : AIM.keyPowerStep))), 4),
+});
+
+/** The throw a key aim makes: the one a pointer pull of the same direction and power makes. */
+export const keyThrow = (aim: KeyAim): Throw => throwOf(aim.degrees, aim.power);

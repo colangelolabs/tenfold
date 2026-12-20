@@ -3,7 +3,7 @@ import { isMuted, playClear, playMove, playThud, playWin, toggleMuted, unlockAud
 import { CONFIG } from './config.ts';
 import { type Board, cellAt, type Dir, EMPTY, type Level, levelKey, type Pos, stoneCount, tileCount, wallCount } from './engine/board.ts';
 import { dailyIndex, dailyStreak, msUntilNextDaily, utcDate } from './engine/daily.ts';
-import { type Stage, STAGES, stageConfig, TRICK_SHOTS } from './engine/tumble-stages.ts';
+import { isTrick, type Stage, STAGES, stageConfig, TRICK_SHOTS } from './engine/tumble-stages.ts';
 import { advance, burning, canDrop, clampDropX, discsLeft, startTumble, throwDisc, throwPath, tumbleStars, type TumbleEvent, type TumbleState } from './engine/tumble.ts';
 import { applyFlowSwipe, type FlowState, flowGoal, roundToRecord, startFlow } from './engine/flow.ts';
 import { applySwipe, type GameState, isWon, markHinted, restart, starsFor, starsOf, startLevel, swipeCount, undo } from './engine/game.ts';
@@ -14,9 +14,9 @@ import { buzz } from './haptics.ts';
 import { attachInput, type Command } from './input.ts';
 import { DAILY_POOL } from './levels/daily-pool.ts';
 import { LEVELS } from './levels/levels.ts';
-import { levelState, nextLevel, nextStage, recordDaily, recordEndless, recordFlow, recordSolve, recordStage, stageState, tumbleStarCount } from './progress.ts';
+import { levelState, nextLevel, nextStage, nextTrick, recordDaily, recordEndless, recordFlow, recordSolve, recordStage, recordTrick, stageState, trickState, tumbleStarCount } from './progress.ts';
 import { BoardView } from './render.ts';
-import { aimThrow, aimX as aimedX, type Aim, moveAim, startAim } from './tumble-aim.ts';
+import { type Aim, aimThrow, fullPullPx, type KeyAim, keyThrow, moveAim, powerKeyAim, startAim, startKeyAim, type Throw, turnKeyAim } from './tumble-aim.ts';
 import { type AimView, TumbleView } from './tumble-view.ts';
 import { resultText, shareResult } from './share.ts';
 import { dropLegacyScores, loadProgress, saveProgress } from './storage.ts';
@@ -30,16 +30,17 @@ import {
   flowTotalsText,
   hintCostText,
   hintMoveText,
+  aimText,
   holdText,
   jarLabelText,
   lineUnder,
   lostTitleText,
   mergeText,
+  obstaclesText,
   outcomeText,
   plural,
   roundNoticeText,
   STAGE_RULES,
-  THROW_RULES,
   stageGoalText,
   stageLabel,
   stageLeftOverText,
@@ -47,6 +48,8 @@ import {
   stageOpenText,
   starsText,
   streakText,
+  trickLabel,
+  trickOpenText,
   TUMBLE_RULES,
   tumbleButtonLabel,
   tumbleStarsText,
@@ -180,8 +183,8 @@ let flowStartBest = 0;
 let tumble: TumbleState | null = null;
 /** The stage the Tumble run plays; null in the endless jar. */
 let tumbleStage: Stage | null = null;
-/** The stage last opened, which the stage grid focuses on return. */
-let lastStage = 1;
+/** The stage or trick shot last opened, which the stage grid focuses on return. */
+let lastStage = { trick: false, number: 1 };
 /** The best endless score saved when the run began. */
 let endlessStartBest = 0;
 /** Frame times of the run's end: when it was first seen, when its dialog is due, and whether it has shown. */
@@ -196,6 +199,11 @@ let speechTimer: number | undefined;
 let aimX = RULES.tumble.jarWidth / 2;
 let queuedThrow: { readonly x: number; readonly vx: number; readonly vy: number } | null = null;
 let aim: Aim | null = null;
+/** The throw the keys have aimed; null while the disc is only being placed. */
+let keyAim: KeyAim | null = null;
+/** The direction and power last put into words, and the timer that waits for the aim to rest before saying them. */
+let aimSpoken = '';
+let aimTimer: number | undefined;
 /** The preview of the stretched throw, kept while its inputs stay the same. */
 let previewKey = '';
 let preview: AimView['path'] = null;
@@ -331,8 +339,8 @@ function renderFlow(): void {
 }
 
 function renderTumble(): void {
-  const won = tumbleStarCount(progress, STAGES.length);
-  const total = 3 * STAGES.length;
+  const won = tumbleStarCount(progress, STAGES.length, TRICK_SHOTS.length);
+  const total = 3 * (STAGES.length + TRICK_SHOTS.length);
   const title = document.createElement('span');
   title.textContent = 'Tumble';
   const stars = document.createElement('span');
@@ -343,8 +351,9 @@ function renderTumble(): void {
 }
 
 function stageButton(stage: Stage): HTMLButtonElement {
-  const state = stage.name === undefined ? stageState(progress, stage.number) : progress.tumbleStars[stage.number] === undefined ? 'open' : 'won';
-  const stars = progress.tumbleStars[stage.number];
+  const trick = isTrick(stage);
+  const state = trick ? trickState(progress, stage.number) : stageState(progress, stage.number);
+  const stars = (trick ? progress.trickStars : progress.tumbleStars)[stage.number];
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'level';
@@ -355,7 +364,7 @@ function stageButton(stage: Stage): HTMLButtonElement {
   mark.className = 'stars';
   mark.textContent = state === 'locked' ? '' : starsLabel(stars);
   button.append(stage.name ?? String(stage.number), mark);
-  button.setAttribute('aria-label', stage.name === undefined ? stageLabel(stage.number, state, stars) : `Trick shot ${stage.name}${state === 'won' && stars !== undefined ? `, won, ${plural(stars, 'star')}` : ''}`);
+  button.setAttribute('aria-label', stage.name === undefined ? stageLabel(stage.number, state, stars) : trickLabel(stage.name, state, stars));
   button.addEventListener('click', () => beginTumble(stage));
   return button;
 }
@@ -400,7 +409,8 @@ function showStages(): void {
   showScreen('stages');
   takeUpdate(updates.levelsShown());
   renderStages();
-  (els.stageGrid.querySelector<HTMLElement>(`[data-number="${lastStage}"]:not(:disabled)`) ?? els.stageGrid.querySelector<HTMLElement>(':not(:disabled)') ?? els.endless).focus();
+  const grid = lastStage.trick ? els.trickGrid : els.stageGrid;
+  (grid.querySelector<HTMLElement>(`[data-number="${lastStage.number}"]:not(:disabled)`) ?? els.stageGrid.querySelector<HTMLElement>(':not(:disabled)') ?? els.endless).focus();
 }
 
 function showLevels(): void {
@@ -458,7 +468,6 @@ function setFlowScreen(on: boolean): void {
   clearTimeout(noticeTimer);
   els.back.textContent = 'Levels';
   els.board.hidden = false;
-  els.stageGoal.hidden = true;
   els.stageStats.hidden = true;
   els.tumbleStats.hidden = true;
   els.jar.hidden = true;
@@ -627,12 +636,16 @@ function renderTumbleHud(state: TumbleState): void {
 function stopTumble(): void {
   cancelAnimationFrame(frameRequest);
   clearTimeout(speechTimer);
+  clearTimeout(aimTimer);
   speechTimer = undefined;
+  aimTimer = undefined;
   speech.clear();
   tumble = null;
   tumbleStage = null;
   queuedThrow = null;
   aim = null;
+  keyAim = null;
+  aimSpoken = '';
   epoch++;
 }
 
@@ -643,7 +656,7 @@ function beginTumble(stage: Stage | null): void {
   flow = null;
   tumbleStage = stage;
   tumble = stage ? startTumble(stage.seed, stageConfig(stage)) : startTumble(crypto.getRandomValues(new Uint32Array(1))[0]);
-  if (stage) lastStage = stage.number;
+  if (stage) lastStage = { trick: isTrick(stage), number: stage.number };
   endlessStartBest = progress.tumbleBest;
   endSeen = 0;
   endDue = 0;
@@ -661,18 +674,19 @@ function beginTumble(stage: Stage | null): void {
   els.board.hidden = true;
   els.tumbleStats.hidden = stage !== null;
   els.stageStats.hidden = stage === null;
-  els.stageGoal.hidden = stage === null;
   els.jar.hidden = false;
   els.tumbleRules.hidden = false;
-  els.tumbleRules.textContent = `${stage ? STAGE_RULES : TUMBLE_RULES} ${THROW_RULES}`;
+  els.tumbleRules.textContent = stage ? STAGE_RULES : TUMBLE_RULES;
+  els.hint.textContent = stage?.hint ?? '';
+  els.hint.hidden = stage?.hint === undefined;
   els.title.textContent = stage ? (stage.name === undefined ? `Stage ${stage.number}` : `Trick shot: ${stage.name}`) : 'Endless';
   const title = stage ? (stage.name === undefined ? `Stage ${stage.number} jar` : `Trick shot ${stage.name} jar`) : 'Endless jar';
-  els.jarCanvas.setAttribute('aria-label', jarLabelText(title));
+  els.jarCanvas.setAttribute('aria-label', jarLabelText(title, obstaclesText(tumble.config.obstacles ?? [], tumble.config.jarWidth)));
   tumbleView.reset(tumble.config.jarWidth);
   aimX = tumble.config.jarWidth / 2;
   renderTumbleHud(tumble);
   announce(
-    `${stage ? stageOpenText(stage.number, stageGoalText(stage.goal, 0), stage.budget).replace(/^Stage \d+\./, stage.name === undefined ? '$&' : `Trick shot ${stage.name}.`) : 'Endless Tumble. Drop discs; two of the same number merge into the next.'} ${holdText(tumble.held, tumble.next)}`,
+    `${stage ? (stage.name === undefined ? stageOpenText(stage.number, stageGoalText(stage.goal, 0), stage.budget) : trickOpenText(stage.name, stageGoalText(stage.goal, 0), stage.budget)) : 'Endless Tumble. Drop discs; two of the same number merge into the next.'} ${obstaclesText(tumble.config.obstacles ?? [], tumble.config.jarWidth)} ${holdText(tumble.held, tumble.next)}`,
   );
   lastFrame = 0;
   stepDebt = 0;
@@ -693,6 +707,10 @@ function say(key: string, text: string): void {
 /** Lets go of the held disc at x with velocity (vx, vy), a straight drop for none, if the cooldown allows, else keeps the release for when it does. */
 function releaseDisc(x: number, vx = 0, vy = 0): void {
   if (!tumble || tumble.status !== 'playing') return;
+  keyAim = null;
+  clearTimeout(aimTimer);
+  aimTimer = undefined;
+  aimSpoken = '';
   if (canDrop(tumble)) {
     tumble = throwDisc(tumble, x, vx, vy);
     renderTumbleHud(tumble);
@@ -704,16 +722,39 @@ function releaseDisc(x: number, vx = 0, vy = 0): void {
   }
 }
 
-/** What the view draws of the aim: the held disc's x and, while a throw is stretched, its pull and the engine's preview of its path. */
+/** The throw being aimed now, by finger or by keys, or null while the disc is only being placed. */
+function aimedThrow(): Throw | null {
+  if (aim) return aimThrow(aim, fullPullPx(window.innerWidth));
+  return keyAim ? keyThrow(keyAim) : null;
+}
+
+/** What the view draws of the aim: the held disc's x and, while a throw is aimed, its pull and the engine's preview of its path. */
 function aimView(run: TumbleState): AimView {
-  const stretch = aim ? aimThrow(aim) : null;
-  if (!aim || !aim.anchor || !stretch) return { x: aimX, path: null, pull: null };
+  const stretch = aimedThrow();
+  if (!stretch) return { x: aimX, path: null, pull: null };
   const key = `${run.drops}|${run.held}|${aimX}|${stretch.vx}|${stretch.vy}`;
   if (key !== previewKey) {
     previewKey = key;
     preview = throwPath(run, aimX, stretch.vx, stretch.vy);
   }
-  return { x: aimX, path: preview, pull: { from: aim.anchor, to: aim.pointer, power: stretch.power } };
+  const from = { x: aimX, y: aim?.anchor ? tumbleView.worldPoint(aim.anchor.x, aim.anchor.y).y : RULES.tumble.holdY };
+  const to = aim ? tumbleView.worldPoint(aim.pointer.x, aim.pointer.y) : { x: aimX + (stretch.vx / RULES.tumble.throwMaxSpeed) * CONFIG.tumble.aim.keyLineUnits, y: from.y + (stretch.vy / RULES.tumble.throwMaxSpeed) * CONFIG.tumble.aim.keyLineUnits };
+  return { x: aimX, path: preview, pull: { from, to, power: stretch.power, finger: aim !== null } };
+}
+
+/** Says the aimed throw's direction and power once the aim has rested, if they changed since the last time. */
+function noteAim(): void {
+  const stretch = aimedThrow();
+  if (!stretch) return;
+  const degrees = Math.round((Math.atan2(stretch.vy, stretch.vx) * 180) / Math.PI);
+  const text = aimText(degrees, Math.round(stretch.power * 20) / 20);
+  clearTimeout(aimTimer);
+  if (text === aimSpoken) return;
+  aimTimer = setTimeout(() => {
+    aimTimer = undefined;
+    aimSpoken = text;
+    announce(text);
+  }, CONFIG.tumble.aimSpeakMs);
 }
 
 function tumbleFrame(now: number): void {
@@ -785,7 +826,7 @@ function settleEnd(run: TumbleState, now: number): void {
   if (endSeen === 0) {
     endSeen = now;
     if (tumbleStage && run.status === 'won') {
-      progress = recordStage(progress, tumbleStage.number, tumbleStars(run));
+      progress = (isTrick(tumbleStage) ? recordTrick : recordStage)(progress, tumbleStage.number, tumbleStars(run));
       saveProgress(progress);
     }
   }
@@ -817,7 +858,8 @@ function showStageWon(stage: Stage, run: TumbleState): void {
   landStars(els.stageWonStars, stars);
   els.stageWonStars.setAttribute('aria-label', plural(stars, 'star'));
   els.stageWonLeft.textContent = stageLeftOverText(left);
-  els.stageNext.hidden = nextStage(progress, stage.number, STAGES.length) === undefined;
+  els.stageNext.textContent = isTrick(stage) ? 'Next trick shot' : 'Next stage';
+  els.stageNext.hidden = (isTrick(stage) ? nextTrick(progress, stage.number, TRICK_SHOTS.length) : nextStage(progress, stage.number, STAGES.length)) === undefined;
   announce(`${name} cleared. ${plural(stars, 'star')}. ${stageLeftOverText(left)}`);
   openDialog(els.stageWon, els.stageNext.hidden ? els.stageReplay : els.stageNext);
 }
@@ -830,34 +872,35 @@ function showStageLost(stage: Stage, run: TumbleState): void {
   openDialog(els.stageLost, els.stageRetry);
 }
 
-/** Pointer and keyboard control of the jar: press and slide to place the disc and lift to drop it, or slide up or down to stretch a throw and lift to throw it; Left and Right aim, Space, Enter or Down drop (the keyboard does not throw). */
+/**
+ * Pointer and keyboard control of the jar. By pointer: press and slide to place the disc and lift to drop it, or slide up or down to stretch a throw and lift to throw it.
+ * By keys: Left and Right place the disc and Down drops it straight; A and D turn a throw and W and S set its power (Shift for finer steps), which starts an aim;
+ * Space or Enter throws what is aimed, or drops straight when nothing is; Escape cancels an aim before it leaves the stage.
+ */
 function wireJar(): void {
   const canvas = els.jarCanvas;
   const aimTo = (x: number): void => {
     if (tumble) aimX = clampDropX(tumble.config.jarWidth, tumble.held || 1, x);
   };
-  const follow = (): void => {
-    if (aim) aimTo(aimedX(aim));
-  };
+  const jarX = (px: number, py: number): number => tumbleView.worldPoint(px, py).x;
   canvas.addEventListener('pointerdown', (event) => {
     if (!tumble || tumble.status !== 'playing' || dialog || (event.pointerType === 'mouse' && event.button !== 0)) return;
-    const at = tumbleView.worldPoint(event.clientX, event.clientY);
-    aim = startAim(at.x, at.y);
+    keyAim = null;
+    aim = startAim(event.clientX, event.clientY, jarX(event.clientX, event.clientY));
     canvas.setPointerCapture(event.pointerId);
-    follow();
+    aimTo(aim.x);
   });
   canvas.addEventListener('pointermove', (event) => {
     if (!aim) return;
-    const at = tumbleView.worldPoint(event.clientX, event.clientY);
-    aim = moveAim(aim, at.x, at.y);
-    follow();
+    aim = moveAim(aim, event.clientX, event.clientY, jarX(event.clientX, event.clientY));
+    aimTo(aim.x);
+    noteAim();
   });
   canvas.addEventListener('pointerup', (event) => {
     if (!aim) return;
-    const at = tumbleView.worldPoint(event.clientX, event.clientY);
-    aim = moveAim(aim, at.x, at.y);
-    follow();
-    const stretch = aimThrow(aim);
+    aim = moveAim(aim, event.clientX, event.clientY, jarX(event.clientX, event.clientY));
+    aimTo(aim.x);
+    const stretch = aimedThrow();
     aim = null;
     if (stretch) releaseDisc(aimX, stretch.vx, stretch.vy);
     else releaseDisc(aimX);
@@ -867,12 +910,31 @@ function wireJar(): void {
   });
   canvas.addEventListener('keydown', (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey || !tumble || tumble.status !== 'playing' || dialog) return;
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+    if (key === 'ArrowLeft' || key === 'ArrowRight') {
       event.preventDefault();
-      aimTo(aimX + (event.key === 'ArrowLeft' ? -CONFIG.tumble.aimStep : CONFIG.tumble.aimStep));
-    } else if (event.key === ' ' || event.key === 'Enter' || event.key === 'ArrowDown') {
+      aimTo(aimX + (key === 'ArrowLeft' ? -CONFIG.tumble.aimStep : CONFIG.tumble.aimStep));
+    } else if (key === 'ArrowDown') {
       event.preventDefault();
       if (!event.repeat) releaseDisc(aimX);
+    } else if (key === ' ' || key === 'Enter') {
+      event.preventDefault();
+      if (event.repeat) return;
+      const stretch = keyAim ? keyThrow(keyAim) : null;
+      if (stretch) releaseDisc(aimX, stretch.vx, stretch.vy);
+      else releaseDisc(aimX);
+    } else if (key === 'a' || key === 'd' || key === 'w' || key === 's') {
+      event.preventDefault();
+      aim = null;
+      const current = keyAim ?? startKeyAim();
+      keyAim = key === 'a' || key === 'd' ? turnKeyAim(current, key === 'a' ? 1 : -1, event.shiftKey) : powerKeyAim(current, key === 'w' ? 1 : -1, event.shiftKey);
+      noteAim();
+    } else if (key === 'Escape' && keyAim) {
+      event.stopPropagation();
+      keyAim = null;
+      clearTimeout(aimTimer);
+      aimSpoken = '';
+      announce('Aim cancelled.');
     }
   });
   canvas.addEventListener('contextmenu', (event) => event.preventDefault());
@@ -1116,8 +1178,10 @@ function wireUp(): void {
   els.stageRetry.addEventListener('click', () => beginTumble(tumbleStage));
   els.stageReplay.addEventListener('click', () => beginTumble(tumbleStage));
   els.stageNext.addEventListener('click', () => {
-    const number = tumbleStage ? nextStage(progress, tumbleStage.number, STAGES.length) : undefined;
-    if (number !== undefined) beginTumble(STAGES[number - 1]);
+    if (!tumbleStage) return;
+    const trick = isTrick(tumbleStage);
+    const number = trick ? nextTrick(progress, tumbleStage.number, TRICK_SHOTS.length) : nextStage(progress, tumbleStage.number, STAGES.length);
+    if (number !== undefined) beginTumble((trick ? TRICK_SHOTS : STAGES)[number - 1]);
   });
   $('stage-won-stages').addEventListener('click', showStages);
   $('stage-lost-stages').addEventListener('click', showStages);

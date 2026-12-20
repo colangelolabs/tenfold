@@ -8,6 +8,7 @@ import {
   levelState,
   nextLevel,
   nextStage,
+  nextTrick,
   parseProgress,
   parseProgressV1,
   type Progress,
@@ -16,7 +17,9 @@ import {
   recordFlow,
   recordSolve,
   recordStage,
+  recordTrick,
   stageState,
+  trickState,
   tumbleStarCount,
 } from '../src/progress.ts';
 import { RULES } from '../src/engine/rules.ts';
@@ -66,6 +69,7 @@ describe('parseProgress', () => {
       dailyStars: { '2026-12-02': 3 },
       flowBest: 0,
       tumbleStars: {},
+      trickStars: {},
       tumbleBest: 0,
     });
   });
@@ -124,21 +128,27 @@ describe('Tumble progress', () => {
   const saved = (extra: Record<string, unknown>) => JSON.stringify({ ...base, ...extra });
 
   it('is read back with the rest of the progress', () => {
-    const progress = recordEndless(recordStage(recordStage(base, 1, 3), 2, 1), 4200);
+    const progress = recordEndless(recordTrick(recordStage(recordStage(base, 1, 3), 2, 1), 4, 2), 4200);
     expect(parseProgress(JSON.stringify(progress))).toEqual(progress);
-    expect(parseProgress(JSON.stringify(progress))).toMatchObject({ tumbleStars: { '1': 3, '2': 1 }, tumbleBest: 4200 });
+    expect(parseProgress(JSON.stringify(progress))).toMatchObject({ tumbleStars: { '1': 3, '2': 1 }, trickStars: { '4': 2 }, tumbleBest: 4200 });
   });
 
   it('is empty in a save from before Tumble, and the rest loads', () => {
-    const { tumbleStars, tumbleBest, ...before } = base;
-    expect([tumbleStars, tumbleBest]).toEqual([{}, 0]);
+    const { tumbleStars, trickStars, tumbleBest, ...before } = base;
+    expect([tumbleStars, trickStars, tumbleBest]).toEqual([{}, {}, 0]);
     expect(parseProgress(JSON.stringify(before))).toEqual(base);
+  });
+
+  it('is empty for trick shots in a save made when only stages had stars, and the stage stars load', () => {
+    const { trickStars, ...before } = recordStage(base, 2, 3);
+    expect(trickStars).toEqual({});
+    expect(parseProgress(JSON.stringify(before))).toEqual(recordStage(base, 2, 3));
   });
 
   it('refuses a malformed value on its own, leaving the rest of the progress', () => {
     for (const bad of ['3', null, [], [1, 2], true]) {
-      const read = parseProgress(saved({ tumbleStars: bad, tumbleBest: bad }));
-      expect([read.tumbleStars, read.tumbleBest], JSON.stringify(bad)).toEqual([{}, 0]);
+      const read = parseProgress(saved({ tumbleStars: bad, trickStars: bad, tumbleBest: bad }));
+      expect([read.tumbleStars, read.trickStars, read.tumbleBest], JSON.stringify(bad)).toEqual([{}, {}, 0]);
       expect([read.solved, read.best]).toEqual([[4], { '46/..': 3 }]);
     }
   });
@@ -146,6 +156,12 @@ describe('Tumble progress', () => {
   it('drops stars for a stage that cannot exist or a count out of range, and keeps the good ones', () => {
     const read = parseProgress(saved({ tumbleStars: { '1': 2, '0': 3, '100': 1, x: 2, '2': 4, '3': 0, '4': 1.5, '5': 3, '07': 1 } }));
     expect(read.tumbleStars).toEqual({ '1': 2, '5': 3 });
+  });
+
+  it('refuses trick shot stars the same way: a number that cannot exist or a count out of range goes, the good ones stay, and the stage stars are untouched', () => {
+    const read = parseProgress(saved({ tumbleStars: { '2': 1 }, trickStars: { '1': 3, '0': 3, '100': 1, x: 2, '2': 4, '3': 0, '4': 1.5, '9': 2, '07': 1 } }));
+    expect(read.trickStars).toEqual({ '1': 3, '9': 2 });
+    expect(read.tumbleStars).toEqual({ '2': 1 });
   });
 
   it('bounds the endless best to a whole score from 1 to a billion', () => {
@@ -156,14 +172,16 @@ describe('Tumble progress', () => {
   it('keeps the most stars of a stage and the highest endless score', () => {
     const progress = [2, 3, 1].reduce((p, stars) => recordStage(p, 3, stars), base);
     expect(progress.tumbleStars).toEqual({ '3': 3 });
+    expect([2, 3, 1].reduce((p, stars) => recordTrick(p, 5, stars), base).trickStars).toEqual({ '5': 3 });
+    expect(recordTrick(recordStage(base, 5, 1), 5, 2).tumbleStars).toEqual({ '5': 1 });
     expect([3000, 9000, 500].reduce(recordEndless, base).tumbleBest).toBe(9000);
     expect(recordEndless(base, 100).solved).toEqual([4]);
   });
 
-  it('counts the stars won over the stages that exist', () => {
-    const progress = recordStage(recordStage(recordStage(base, 1, 3), 2, 2), 13, 3);
-    expect(tumbleStarCount(progress, 12)).toBe(5);
-    expect(tumbleStarCount(base, 12)).toBe(0);
+  it('counts the stars won over both ladders, the stages and the trick shots that exist', () => {
+    const progress = recordTrick(recordTrick(recordStage(recordStage(recordStage(base, 1, 3), 2, 2), 13, 3), 1, 2), 10, 3);
+    expect(tumbleStarCount(progress, 12, 9)).toBe(7);
+    expect(tumbleStarCount(base, 12, 9)).toBe(0);
   });
 });
 
@@ -189,6 +207,35 @@ describe('Tumble stages unlocking', () => {
     expect(nextStage(won(1), 1, 12)).toBe(2);
     expect(nextStage(EMPTY_PROGRESS, 1, 12)).toBeUndefined();
     expect(nextStage(won(12), 12, 12)).toBeUndefined();
+  });
+});
+
+describe('Trick shots unlocking', () => {
+  const won = (...numbers: number[]) => numbers.reduce((p, n) => recordTrick(p, n, 1), EMPTY_PROGRESS);
+  const states = (progress: Progress, total = 5) => Array.from({ length: total }, (_, i) => trickState(progress, i + 1));
+
+  it('opens the first two at the start, with the number open at once a rule', () => {
+    expect(RULES.tumble.openTrickShots).toBe(2);
+    expect(states(EMPTY_PROGRESS)).toEqual(['open', 'open', 'locked', 'locked', 'locked']);
+  });
+
+  it('opens the next unwon one when one is won, so a player stuck on one always has another', () => {
+    expect(states(won(1))).toEqual(['won', 'open', 'open', 'locked', 'locked']);
+    expect(states(won(2))).toEqual(['open', 'won', 'open', 'locked', 'locked']);
+    expect(states(won(1, 2))).toEqual(['won', 'won', 'open', 'open', 'locked']);
+    expect(states(won(1, 3))).toEqual(['won', 'open', 'won', 'open', 'locked']);
+  });
+
+  it('does not depend on the stage ladder: winning stages opens no trick shot', () => {
+    expect(states(recordStage(recordStage(EMPTY_PROGRESS, 1, 3), 2, 3))).toEqual(['open', 'open', 'locked', 'locked', 'locked']);
+    expect(stageState(won(1, 2), 2)).toBe('locked');
+  });
+
+  it('goes to the next open unwon trick shot after the one just won, else the first from the start, and nowhere when all are won', () => {
+    expect(nextTrick(won(1), 1, 9)).toBe(2);
+    expect(nextTrick(won(1, 2), 2, 9)).toBe(3);
+    expect(nextTrick(won(2, 3), 4, 9)).toBe(1);
+    expect(nextTrick(won(...Array.from({ length: 9 }, (_, i) => i + 1)), 9, 9)).toBeUndefined();
   });
 });
 
@@ -238,7 +285,7 @@ describe('progress saved on earlier boards', () => {
 describe('parseProgressV1', () => {
   it('reads solved n as levels 1 to n and carries bests and dailies over', () => {
     const read = parseProgressV1('{"solved":4,"best":{"46/..":3},"daily":{"2026-12-02":7}}');
-    expect(read).toEqual({ solved: [1, 2, 3, 4], best: { '46/..': 3 }, daily: { '2026-12-02': 7 }, stars: {}, dailyStars: {}, flowBest: 0, tumbleStars: {}, tumbleBest: 0 });
+    expect(read).toEqual({ solved: [1, 2, 3, 4], best: { '46/..': 3 }, daily: { '2026-12-02': 7 }, stars: {}, dailyStars: {}, flowBest: 0, tumbleStars: {}, trickStars: {}, tumbleBest: 0 });
     expect(parseProgressV1('{"solved":0,"best":{},"daily":{}}')).toEqual(EMPTY_PROGRESS);
   });
 
