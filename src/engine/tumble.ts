@@ -31,6 +31,8 @@ const BOUNCE = 8;
 const TOLERANCE = 0.3;
 /** The least the passes must shrink an overlap by for it to count as shrinking. */
 const SHRINK = 1e-6;
+/** A disc the position passes moved less than this has not been pushed back. */
+const PUSHED = 0.02;
 
 /** The number to make by merging, and how many times. */
 export interface TumbleGoal {
@@ -191,6 +193,8 @@ interface Contact {
   readonly gap: number;
   /** Whether the contact is with an obstacle, which a fresh disc touching is no longer fresh for. */
   readonly solid: boolean;
+  /** The gap again, measured on the discs where they are now. */
+  readonly measure: () => number;
   jn: number;
   jt: number;
   jr: number;
@@ -448,6 +452,8 @@ export function nearestOn(o: Obstacle, x: number, y: number): { readonly d: numb
 /** The contacts of awake discs with each other, asleep neighbours, the walls, the ceiling and the obstacles. */
 function contactsOf(discs: Mut[], hits: Hit, width: number, obstacles: readonly Obstacle[]): Contact[] {
   const found: Contact[] = [];
+  const wallGaps: readonly ((d: Mut) => number)[] = [(d) => d.x - d.r, (d) => width - d.x - d.r, (d) => T.jarHeight - d.y - d.r, (d) => d.y - d.r - T.ceilingY];
+  const obstacleGaps = obstacles.map((o) => (d: Mut): number => nearestOn(o, d.x, d.y).d - d.r - o.r);
   const noteHit = (speed: number, x: number, y: number, a: Mut, b: Mut | null, nx: number, ny: number): void => {
     if (speed > hits.speed) {
       hits.speed = speed;
@@ -485,7 +491,7 @@ function contactsOf(discs: Mut[], hits: Hit, width: number, obstacles: readonly 
       if (gap <= 0.5 && -vn >= T.hitSpeed) noteHit(-vn, a.x + dx / 2, a.y + dy / 2, a, b, nx, ny);
       const ib = awakeB ? inverseMass(b.n) : 0;
       const bounce = gap <= TOUCH && vn < -T.bounceMinSpeed;
-      found.push({ a, b, nx, ny, minVn: speculative(gap, vn, bounce), ia, ib, w: ia + ib, height: a.y + dy / 2, key: pushKey(Math.min(a.id, b.id), Math.max(a.id, b.id)), sign: a.id < b.id ? 1 : -1, lever: (ra * rb) / reach, gap, solid: false, jn: 0, jt: 0, jr: 0 });
+      found.push({ a, b, nx, ny, minVn: speculative(gap, vn, bounce), ia, ib, w: ia + ib, height: a.y + dy / 2, key: pushKey(Math.min(a.id, b.id), Math.max(a.id, b.id)), sign: a.id < b.id ? 1 : -1, lever: (ra * rb) / reach, gap, solid: false, measure: () => -overlapOf(a, b), jn: 0, jt: 0, jr: 0 });
     }
     if (!awakeA) continue;
     const walls: readonly [number, number, number][] = [
@@ -495,17 +501,17 @@ function contactsOf(discs: Mut[], hits: Hit, width: number, obstacles: readonly 
       [0, -1, a.y - ra - T.ceilingY],
     ];
     // A static contact: a wall, or the nearest point of an obstacle, whose number follows the walls'.
-    const addStatic = (number: number, nx: number, ny: number, gap: number, solid: boolean): void => {
+    const addStatic = (number: number, nx: number, ny: number, gap: number, solid: boolean, gapAt: (d: Mut) => number): void => {
       const vn = -(a.vx * nx + a.vy * ny);
       if (gap > NEAR && gap > -vn * DT * 1.5) return;
       const bounce = gap <= TOUCH && vn < -T.bounceMinSpeed;
       if (gap <= 0.5 && -vn >= T.hitSpeed) noteHit(-vn, a.x + nx * ra, a.y + ny * ra, a, null, nx, ny);
-      found.push({ a, b: null, nx, ny, minVn: speculative(gap, vn, bounce), ia, ib: 0, w: ia, height: a.y + ny * ra, key: pushKey(a.id, -number - 1), sign: 1, lever: ra, gap, solid, jn: 0, jt: 0, jr: 0 });
+      found.push({ a, b: null, nx, ny, minVn: speculative(gap, vn, bounce), ia, ib: 0, w: ia, height: a.y + ny * ra, key: pushKey(a.id, -number - 1), sign: 1, lever: ra, gap, solid, measure: () => gapAt(a), jn: 0, jt: 0, jr: 0 });
     };
-    for (const [wall, [nx, ny, gap]] of walls.entries()) addStatic(wall, nx, ny, gap, false);
+    for (const [wall, [nx, ny, gap]] of walls.entries()) addStatic(wall, nx, ny, gap, false, wallGaps[wall]);
     for (const [k, o] of obstacles.entries()) {
       const near = nearestOn(o, a.x, a.y);
-      addStatic(walls.length + k, near.nx, near.ny, near.d - ra - o.r, true);
+      addStatic(walls.length + k, near.nx, near.ny, near.d - ra - o.r, true, obstacleGaps[k]);
     }
   }
   return found;
@@ -569,6 +575,35 @@ function solveVelocities(contacts: readonly Contact[]): void {
       c.jr = nextR;
       applyImpulses(c, 0, 0, dr);
     }
+  }
+}
+
+/**
+ * A fast approach across an open gap is left to land: the disc moves into the surface and the next step, meeting it at its full
+ * speed, bounces it. A disc that the position passes push back out of a surface it did not come to touch (wedged between several, the
+ * passes leave a gap wider than a touch) would meet the same open gap again, and keep its speed while it sat still. Its speed
+ * into the side it was pushed back from goes, as far as the push undid it.
+ */
+function releaseHovering(discs: readonly Mut[], moved: readonly { readonly x: number; readonly y: number }[], contacts: readonly Contact[]): void {
+  for (const [i, d] of discs.entries()) {
+    if (isAsleep(d)) continue;
+    const cx = d.x - moved[i].x;
+    const cy = d.y - moved[i].y;
+    const push = Math.sqrt(cx * cx + cy * cy);
+    if (push < PUSHED) continue;
+    const ux = cx / push;
+    const uy = cy / push;
+    const into = d.vx * ux + d.vy * uy;
+    if (into >= 0) continue;
+    const touches = contacts.some((c) => {
+      if (c.a !== d && c.b !== d) return false;
+      const side = c.a === d ? -1 : 1;
+      return side * (c.nx * ux + c.ny * uy) > 0.5 && c.measure() <= TOUCH;
+    });
+    if (touches) continue;
+    const gain = Math.min(-into, push / DT);
+    d.vx += ux * gain;
+    d.vy += uy * gain;
   }
 }
 
@@ -689,7 +724,9 @@ function move(discs: Mut[], events: TumbleEvent[], width: number, obstacles: rea
     else if (d.angle < -Math.PI) d.angle += TAU;
     if (isGrowing(d)) d.r = d.r + swell(d.n) > discRadius(d.n) - 1e-9 ? discRadius(d.n) : d.r + swell(d.n);
   }
+  const integrated = discs.map(({ x, y }) => ({ x, y }));
   const deep = solvePositions(discs, contacts, width, obstacles);
+  releaseHovering(discs, integrated, contacts);
   for (const [i, d] of discs.entries()) {
     if (!isSlow(d) || deep.has(d) || isGrowing(d) || (d.x - started[i].x) * (d.x - started[i].x) + (d.y - started[i].y) * (d.y - started[i].y) > SHIFT * SHIFT) d.calm = 0;
     else d.calm = Math.min(T.sleepSteps, d.calm + 1);
