@@ -4,7 +4,7 @@
  */
 import { createRng, type Rng } from '../../src/engine/rng.ts';
 import { RULES } from '../../src/engine/rules.ts';
-import { canDrop, clampDropX, type Disc, dropDisc, stepTumble, throwDisc, topSpeed, type TumbleState } from '../../src/engine/tumble.ts';
+import { canDrop, clampDropX, type Disc, dropDisc, dropLanding, stepTumble, throwDisc, topSpeed, type TumbleState } from '../../src/engine/tumble.ts';
 
 /** Most steps spent waiting for the pile to calm after a drop. */
 const MAX_WAIT = 900;
@@ -32,24 +32,13 @@ export const dropping =
 /** Anywhere across the jar. */
 export const random: Dropper = (state, rng) => rng.next() * state.config.jarWidth;
 
-/** The height of the pile's surface at x (the jar's floor where nothing is). */
-function surface(state: TumbleState, x: number): number {
-  let top: number = RULES.tumble.jarHeight;
-  for (const d of state.discs) {
-    const dx = Math.abs(x - d.x);
-    const r = d.r;
-    if (dx < r) top = Math.min(top, d.y - Math.sqrt(r * r - dx * dx));
-  }
-  return top;
-}
-
-/** The x, across a jar `jarWidth` wide, where the pile is lowest for a disc of number `n`. */
-function lowestSpot(state: TumbleState, jarWidth: number, n: number): number {
+/** The x, across a jar `jarWidth` wide, where the held disc would land lowest, discs and obstacles counted. */
+function lowestSpot(state: TumbleState, jarWidth: number): number {
   let aim = jarWidth / 2;
   let lowest = -1;
   for (let i = 0; i < SAMPLES; i++) {
-    const x = clampDropX(jarWidth, n, ((i + 0.5) / SAMPLES) * jarWidth);
-    const level = surface(state, x);
+    const x = clampDropX(jarWidth, state.held, ((i + 0.5) / SAMPLES) * jarWidth);
+    const level = dropLanding(state, x);
     if (level > lowest) {
       lowest = level;
       aim = x;
@@ -58,15 +47,15 @@ function lowestSpot(state: TumbleState, jarWidth: number, n: number): number {
   return aim;
 }
 
-/** The discs of the held number, not yet a 10, that nothing lies over: the ones a drop can still reach. */
-const reachable = (state: TumbleState): readonly Disc[] => state.discs.filter((d) => d.n === state.held && d.n < RULES.target && surface(state, d.x) >= d.y - d.r - 1.5);
+/** The discs of the held number, not yet a 10, that a straight drop above them still lands on: no disc or obstacle lies over them. */
+const reachable = (state: TumbleState): readonly Disc[] => state.discs.filter((d) => d.n === state.held && d.n < RULES.target && dropLanding(state, d.x) >= d.y - 2 * d.r - 1.5);
 
 /** Onto the highest disc of the held number that has nothing over it if there is one, else into the lowest spot, off by up to `jitter` jar units either way. */
 export const simple =
   (jitter = 0): Dropper =>
   (state, rng) => {
     const same = reachable(state);
-    const aim = same.length > 0 ? same.reduce((best, d) => (d.y < best.y ? d : best)).x : lowestSpot(state, state.config.jarWidth, state.held);
+    const aim = same.length > 0 ? same.reduce((best, d) => (d.y < best.y ? d : best)).x : lowestSpot(state, state.config.jarWidth);
     return aim + (rng.next() - 0.5) * 2 * jitter;
   };
 
@@ -132,7 +121,7 @@ export const thrower: Player = (state, rng) => {
   const { jarWidth } = state.config;
   const moves: Move[] = [];
   for (const d of reachable(state).slice(0, 3)) moves.push({ x: d.x, vx: 0, vy: 0 });
-  moves.push({ x: lowestSpot(state, jarWidth, state.held), vx: 0, vy: 0 });
+  moves.push({ x: lowestSpot(state, jarWidth), vx: 0, vy: 0 });
   for (const share of [0.2, 0.5, 0.8]) moves.push({ x: clampDropX(jarWidth, state.held, share * jarWidth), vx: 0, vy: 0 });
   for (const [share, directions] of THROW_FROM) {
     for (const degrees of directions) {
