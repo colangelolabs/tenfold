@@ -41,7 +41,7 @@ const sequenceOf = (stage: Stage): string => {
   const kinds = contactTrace(stage, SOLUTIONS[stage.number]).map(kindOf);
   return kinds.filter((kind, i) => kind !== kinds[i - 1]).join('>');
 };
-/** The largest share of the grid of directions and speeds that may win a trick shot. Thread and Needle, thrown nearly direct from a corner, get about twice the banks' window, because 12 px of finger room on a nearly direct throw cannot be had in a narrower one. */
+/** The largest share of the grid of directions and speeds that may win a trick shot. Thread and Needle, thrown nearly direct from a corner, and Deflector, thrown direct at its plate, get about twice the banks' window, because 12 px of finger room on a nearly direct throw cannot be had in a narrower one. */
 const MAX_WINDOW = 0.15;
 
 describe('the six trick shots together', () => {
@@ -86,7 +86,7 @@ describe('the six trick shots together', () => {
     expect([...new Set(windowWins(bank).map((throwOf) => firstContact(bank, [throwOf])))]).toEqual(['wall']);
   });
 
-  it.each(['Thread', 'Needle'])('thread a throw in %s: a hard, steep throw from the far corner bounces off the floor under the end of the roof and drops onto the 4, and without the roof a straight drop wins', (name) => {
+  it.each(['Thread', 'Needle'])('thread a throw in %s: it first touches the floor, then only discs, and without the roof a straight drop wins', (name) => {
     const stage = shot(name);
     const trace = contactTrace(stage, SOLUTIONS[stage.number]);
     expect(trace.filter((label) => !/^(floor|disc-\d+|merge)$/.test(label))).toEqual([]);
