@@ -40,6 +40,7 @@ function coreDistance(o: Obstacle, x: number, y: number): number {
   const along = length2 > 0 ? Math.min(1, Math.max(0, ((x - o.x1) * sx + (y - o.y1) * sy) / length2)) : 0;
   return Math.hypot(o.x1 + sx * along - x, o.y1 + sy * along - y);
 }
+const overlapOf = (a: Disc, b: Disc): number => a.r + b.r - Math.hypot(a.x - b.x, a.y - b.y);
 const asleep = (state: TumbleState): boolean => state.discs.every((d) => d.calm >= JAR.sleepSteps);
 
 /** The throws of a stage, one after another at the first moment each is allowed, then the run to its end. */
@@ -289,6 +290,23 @@ describe('obstacles', () => {
     expect(dropLanding(withHeld(4), 50)).toBeCloseTo(floorY(4), 6);
     const ten = withHeld(4, [disc(1, 10, 50, floorY(10), { fuse: 1 })], [peg(10, 70, 3)]);
     expect(advance(ten, 3).state.config.obstacles).toEqual([peg(10, 70, 3)]);
+  });
+
+  it('let two discs wedged side by side between a wall and a divider, overlapping by more than the tolerance, sleep within the usual settling time', () => {
+    // A 7 and a 3 in a channel 38 wide (the wall and the divider at x 40 of stage 12): their diameters add to 38.4, so they cannot stop overlapping.
+    // A ledge under each and a lid over them keep them from sliding apart.
+    const channel = [shelf(40, 112, 40, 150), shelf(0, 124.74, 20, 124.74), shelf(24, 121.69, 38, 121.69), shelf(0, 97.34, 38, 97.34)];
+    const wedged = withHeld(1, [disc(1, 7, 11.7, 111.04), disc(2, 3, 30.51, 112.19)], channel);
+    expect(overlapOf(wedged.discs[0], wedged.discs[1])).toBeGreaterThan(0.3);
+    let state = wedged;
+    let slept = 0;
+    for (let i = 1; i <= 600 && slept === 0; i++) {
+      state = stepTumble(state).state;
+      if (asleep(state)) slept = i;
+    }
+    expect(slept).toBeGreaterThan(0);
+    expect(slept).toBeLessThanOrEqual(JAR.sleepSteps + 6);
+    expect(overlapOf(state.discs[0], state.discs[1])).toBeGreaterThan(0.3);
   });
 
   it('give a stage its starting discs where they are set down, at rest', () => {

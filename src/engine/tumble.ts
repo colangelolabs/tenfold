@@ -27,8 +27,10 @@ const SHIFT = 0.04;
 const TOUCH_WAKE = 0.5;
 /** A change of velocity beyond gravity and damping bigger than this in one step is a bounce. */
 const BOUNCE = 8;
-/** Discs still overlapping more than this after the position passes stay awake, so the next step keeps pushing them apart. */
+/** Discs still overlapping more than this after the position passes stay awake while the passes are still shrinking the overlap, so the next step keeps pushing them apart. */
 const TOLERANCE = 0.3;
+/** The least the passes must shrink an overlap by for it to count as shrinking. */
+const SHRINK = 1e-6;
 
 /** The number to make by merging, and how many times. */
 export interface TumbleGoal {
@@ -195,7 +197,7 @@ interface Contact {
 }
 
 export const discRadius = (n: number): number => T.radii[n - 1];
-/** A contact's name: the lower id times a ceiling above any id plus the higher id, or for a wall the disc's id times it minus the wall's number (1 to 3). */
+/** A contact's name: the lower id times a ceiling above any id plus the higher id, or for a wall or an obstacle the disc's id times it minus one more than its number: the walls 0 to 3, then the obstacles in order. */
 const pushKey = (low: number, high: number): number => low * 67108864 + high;
 /** How much a disc swells in one step while it grows to its number's radius. */
 const swell = (n: number): number => (n > 1 ? (T.radii[n - 1] - T.growFrom * T.radii[n - 2]) / T.growSteps : 0);
@@ -432,7 +434,7 @@ interface Hit {
 }
 
 /** The point of an obstacle's segment nearest (x, y): its distance and the unit direction from (x, y) toward it (straight up when (x, y) is on it). */
-function nearestOn(o: Obstacle, x: number, y: number): { readonly d: number; readonly nx: number; readonly ny: number } {
+export function nearestOn(o: Obstacle, x: number, y: number): { readonly d: number; readonly nx: number; readonly ny: number } {
   const sx = o.x2 - o.x1;
   const sy = o.y2 - o.y1;
   const length2 = sx * sx + sy * sy;
@@ -570,9 +572,17 @@ function solveVelocities(contacts: readonly Contact[]): void {
   }
 }
 
-/** Pushes overlapping discs apart and keeps every disc inside the jar; returns the discs that still overlap deeply, which must not fall asleep yet. */
+/** How far two discs overlap, negative for a gap. */
+const overlapOf = (a: Mut, b: Mut): number => a.r + b.r - Math.sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y));
+
+/**
+ * Pushes overlapping discs apart and keeps every disc inside the jar; returns the discs of a pair that still overlaps deeply
+ * and that the passes are still pulling apart, which must not fall asleep yet. A pair wedged between a wall and an obstacle
+ * keeps its overlap whatever the passes do, and sleeps.
+ */
 function solvePositions(discs: readonly Mut[], contacts: readonly Contact[], width: number, obstacles: readonly Obstacle[]): Set<Mut> {
   const deep = new Set<Mut>();
+  const before = contacts.map(({ a, b }) => (b ? overlapOf(a, b) : 0));
   for (let pass = 0; pass < T.positionPasses; pass++) {
     for (const { a, b, ia, w } of contacts) {
       if (!b) continue;
@@ -610,12 +620,10 @@ function solvePositions(discs: readonly Mut[], contacts: readonly Contact[], wid
       else if (d.y < T.ceilingY + d.r) d.y = T.ceilingY + d.r;
     }
   }
-  for (const { a, b } of contacts) {
+  for (const [i, { a, b }] of contacts.entries()) {
     if (!b) continue;
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    const reach = a.r + b.r - TOLERANCE;
-    if (dx * dx + dy * dy < reach * reach) deep.add(a).add(b);
+    const after = overlapOf(a, b);
+    if (after > TOLERANCE && before[i] - after > SHRINK) deep.add(a).add(b);
   }
   return deep;
 }
