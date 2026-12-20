@@ -31,9 +31,11 @@ touching input or rendering.
   `scripts/tumble/shots.ts`. After changing any of these, run `npm run tumble:sim` and set each stage's budget
   and star thresholds from the output of `npm run tumble:sim 200 60`, where the thrower plays: two stars at
   its median discs left but at least 1, three at its best quarter, or one more than the two-star value
-  where those are equal; the thrower should win most early stages and a third of the last, the simple player
-  fewer than the thrower on every stage from the fourth, and the random player almost never on the
-  last. A trick shot keeps a window of 2 to 8% of the simulation's grid of throws, all nine neighbours of its
+  where those are equal, neither above the discs the stage's deals let it leave (`scripts/tumble/stars.ts`); the simulation marks any stage whose thresholds differ from that rule. From stage 8
+  on, a stage's budget is set from the thrower's win rate by budget over 400 attempts: that rate falls from one
+  stage to the next, and the budget sits where one disc more or fewer moves it by under 10 points. The
+  simple player wins fewer than the thrower on every stage from the third and the random player almost
+  never on the last. A trick shot keeps a window of 2 to 15% of the simulation's grid of throws, all nine neighbours of its
   key throw winning, a winning band of at least 12 px of a finger either way of its direction and speed at 360
   px wide, and at most one win in a hundred for each dropper; the simulation prints each.
 - **Presentation tuning** (swipe thresholds, animation time, search slice

@@ -184,6 +184,6 @@ export const stageOpenText = (number: number, goal: string, discs: number): stri
 /** The line a screen reader hears when a trick shot opens. */
 export const trickOpenText = (name: string, goal: string, discs: number): string => `Trick shot ${name}. ${goal}. ${plural(discs, 'disc')}.`;
 
-/** What a trick shot's button says, for a screen reader: "Trick shot Bank, won, 2 stars", "Trick shot Knock, open", "Trick shot Dodge, locked". */
+/** What a trick shot's button says, for a screen reader: "Trick shot Bank, won, 2 stars", "Trick shot Needle, open", "Trick shot Deflector, locked". */
 export const trickLabel = (name: string, state: 'won' | 'open' | 'locked', stars: number | undefined): string =>
   `Trick shot ${name}, ${state === 'won' && stars !== undefined ? `won, ${plural(stars, 'star')}` : state}`;

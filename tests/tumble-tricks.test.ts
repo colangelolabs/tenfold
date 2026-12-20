@@ -4,9 +4,9 @@ import { CONFIG } from '../src/config.ts';
 import { RULES } from '../src/engine/rules.ts';
 import { MAX_HINT, type Stage, STAGES, startStage, TRICK_SHOTS } from '../src/engine/tumble-stages.ts';
 import { canDrop, dropDisc, stepTumble, throwDisc, throwPath, type TumbleState } from '../src/engine/tumble.ts';
-import { fullPullPx } from '../src/tumble-aim.ts';
+import { fullPullPx, powerKeyAim, startKeyAim, turnKeyAim } from '../src/tumble-aim.ts';
 import { play as playDropper, random, simple } from '../scripts/tumble/players.ts';
-import { bandOf, firstContact, keyIndex, playThrows, SOLUTIONS, type ShotThrow, windowOf, windowWins } from '../scripts/tumble/shots.ts';
+import { bandOf, contactTrace, dropWins, firstContact, keyIndex, keyWins, kindOf, playThrows, SOLUTIONS, type ShotThrow, windowOf, windowWins } from '../scripts/tumble/shots.ts';
 
 const JAR = RULES.tumble;
 /** The widest phone the finger room is promised on, and the narrowest. */
@@ -34,60 +34,80 @@ const DROPS = 200;
 const shot = (name: string): Stage => TRICK_SHOTS.find((s) => s.name === name) as Stage;
 /** The throw of a trick shot's solution that decides it. */
 const keyOf = (stage: Stage): ShotThrow => SOLUTIONS[stage.number][keyIndex(stage)];
-/** How far a throw leans from level, in degrees, whichever way it goes. */
-const slant = (degrees: number): number => Math.min(degrees, 180 - degrees);
-/** A throw's band: nearly level, slanted or steep. */
-const bandOfThrow = (degrees: number): 'flat' | 'slanted' | 'steep' => (slant(degrees) < 25 ? 'flat' : slant(degrees) <= 45 ? 'slanted' : 'steep');
+/** Which way a shot's key throw goes. */
+const sideOf = (stage: Stage): 'left' | 'right' => (Math.cos((keyOf(stage)[1] * Math.PI) / 180) < 0 ? 'left' : 'right');
+/** What the key throw touches, in order, by kind and with repeats of a kind joined: `wall>floor>merge`. */
+const sequenceOf = (stage: Stage): string => {
+  const kinds = contactTrace(stage, SOLUTIONS[stage.number]).map(kindOf);
+  return kinds.filter((kind, i) => kind !== kinds[i - 1]).join('>');
+};
+/** The largest share of the grid of directions and speeds that may win a trick shot, which the nearly direct shots stay just under. */
+const MAX_WINDOW = 0.15;
 
-describe('the nine trick shots together', () => {
+describe('the six trick shots together', () => {
   it('ask for throws to the right in at least three and to the left in at least three', () => {
-    const rightward = TRICK_SHOTS.filter((s) => Math.cos((keyOf(s)[1] * Math.PI) / 180) > 0);
-    const leftward = TRICK_SHOTS.filter((s) => Math.cos((keyOf(s)[1] * Math.PI) / 180) < 0);
-    expect(rightward.length).toBeGreaterThanOrEqual(3);
-    expect(leftward.length).toBeGreaterThanOrEqual(3);
-    expect(rightward.length + leftward.length).toBe(TRICK_SHOTS.length);
+    expect(TRICK_SHOTS.filter((s) => sideOf(s) === 'right').length).toBeGreaterThanOrEqual(3);
+    expect(TRICK_SHOTS.filter((s) => sideOf(s) === 'left').length).toBeGreaterThanOrEqual(3);
   });
 
-  it('spread their key throws over nearly level, slanted and steep, no more than three to a band', () => {
-    const bands = new Map<string, string[]>();
-    for (const s of TRICK_SHOTS) bands.set(bandOfThrow(keyOf(s)[1]), [...(bands.get(bandOfThrow(keyOf(s)[1])) ?? []), s.name as string]);
-    expect([...bands.keys()].sort()).toEqual(['flat', 'slanted', 'steep']);
-    for (const [band, names] of bands) expect([band, names.length <= 3]).toEqual([band, true]);
+  it('open with a bounce off a side wall in no more than three', () => {
+    expect(TRICK_SHOTS.filter((s) => firstContact(s, SOLUTIONS[s.number]) === 'wall').map((s) => s.name)).toEqual(['Slope', 'Tray', 'Bank']);
   });
 
-  it('are all keyboard throws: each scripted direction is between 0 (right) and 180 (left) degrees, since the keys cannot aim upward', () => {
-    for (const s of TRICK_SHOTS) for (const [, degrees] of SOLUTIONS[s.number]) expect([s.name, degrees >= 0 && degrees <= 180]).toEqual([s.name, true]);
+  it('are different problems: no two have the same sequence of contacts and the same side', () => {
+    const seen = new Map<string, string>();
+    for (const s of TRICK_SHOTS) {
+      const key = `${sideOf(s)} ${sequenceOf(s)}`;
+      expect([s.name, seen.get(key)]).toEqual([s.name, undefined]);
+      seen.set(key, s.name as string);
+    }
   });
 
-  it('bank off a side wall in Bank, where every winning throw of its window meets a wall before anything else', () => {
+  it('are all keyboard throws: each scripted direction is between 0 (right) and 180 (left) degrees, and the aim the keys reach nearest it, at their coarse steps and at their fine ones, wins', () => {
+    const AIM = CONFIG.tumble.aim;
+    for (const s of TRICK_SHOTS) {
+      const [, degrees, speed] = keyOf(s);
+      expect([s.name, degrees >= 0 && degrees <= 180]).toEqual([s.name, true]);
+      for (const [turn, power] of [[AIM.keyTurnDegrees, AIM.keyPowerStep], [AIM.keyFineDegrees, AIM.keyFinePowerStep]] as const) {
+        let aim = startKeyAim();
+        aim = turnKeyAim(aim, Math.round((degrees - aim.degrees) / turn), turn === AIM.keyFineDegrees);
+        aim = powerKeyAim(aim, Math.round((speed / JAR.throwMaxSpeed - aim.power) / power), power === AIM.keyFinePowerStep);
+        expect([s.name, turn, keyWins(s, aim.degrees, aim.power * JAR.throwMaxSpeed)]).toEqual([s.name, turn, true]);
+      }
+    }
+  }, 30_000);
+
+  it('bank off a side wall in Slope, Tray and Bank, where every winning throw of the key throw\'s window meets a wall before anything else', () => {
+    for (const name of ['Slope', 'Tray', 'Bank']) {
+      const bank = shot(name);
+      expect([name, firstContact(bank, SOLUTIONS[bank.number])]).toEqual([name, 'wall']);
+    }
     const bank = shot('Bank');
-    expect(firstContact(bank, SOLUTIONS[bank.number])).toBe('wall');
-    const contacts = new Set(windowWins(bank).map((throwOf) => firstContact(bank, [throwOf])));
-    expect([...contacts]).toEqual(['wall']);
+    expect([...new Set(windowWins(bank).map((throwOf) => firstContact(bank, [throwOf])))]).toEqual(['wall']);
   });
 
-  it('knock a resting disc into its match in Knock: the thrown disc is still in the jar when the 5s have merged', () => {
-    const knock = shot('Knock');
-    const end = playThrows(startStage(knock), SOLUTIONS[knock.number]);
-    expect(end.status).toBe('won');
-    expect(end.discs.map((d) => d.n).sort()).toEqual([3, 6]);
-    expect(knock.start.map((d) => d.n)).toEqual([5, 5]);
-  });
+  it.each(['Thread', 'Needle'])('thread a throw in %s: a flat, fast throw from the far corner passes under the roof without a bounce and lands on the floor, and without the roof a straight drop wins', (name) => {
+    const stage = shot(name);
+    const trace = contactTrace(stage, SOLUTIONS[stage.number]);
+    expect(trace.filter((label) => !/^(floor|disc-\d+|merge)$/.test(label))).toEqual([]);
+    expect(trace[0]).toBe('floor');
+    expect(keyOf(stage)[2] / JAR.throwMaxSpeed).toBeGreaterThan(0.8);
+    const open: Stage = { ...stage, obstacles: [] };
+    expect(dropWins(open).length).toBeGreaterThan(0);
+  }, 30_000);
 
-  it('set off a chain of three merges in Chain with one throw', () => {
-    const chain = shot('Chain');
-    expect(SOLUTIONS[chain.number]).toHaveLength(1);
-    expect(playThrows(startStage(chain), SOLUTIONS[chain.number]).longestChain).toBeGreaterThanOrEqual(3);
-  });
-
-  it('take two throws in Build, one more than any other shot', () => {
-    expect(TRICK_SHOTS.filter((s) => SOLUTIONS[s.number].length > 1).map((s) => s.name)).toEqual(['Build']);
+  it('turn a throw off a plate in Deflector: the plate is what the throw meets first, and without it the same throw loses', () => {
+    const deflector = shot('Deflector');
+    const plate = (deflector.obstacles ?? []).length - 1;
+    expect(contactTrace(deflector, SOLUTIONS[deflector.number])[0]).toBe(`shelf-${plate}`);
+    const without: Stage = { ...deflector, obstacles: (deflector.obstacles ?? []).filter((_, i) => i !== plate) };
+    expect(playThrows(startStage(without), SOLUTIONS[deflector.number]).status).not.toBe('won');
   });
 });
 
 describe('the trick shots', () => {
   it('are numbered from 1, named, each with obstacles, a budget of a few discs, a seed of its own among all the stages and stars in order', () => {
-    expect(TRICK_SHOTS.map((s) => s.number)).toEqual(Array.from({ length: 9 }, (_, i) => i + 1));
+    expect(TRICK_SHOTS.map((s) => s.number)).toEqual(Array.from({ length: 6 }, (_, i) => i + 1));
     for (const stage of TRICK_SHOTS) {
       expect([stage.name, typeof stage.name === 'string' && stage.name.length > 0, (stage.obstacles?.length ?? 0) > 0, stage.budget >= SOLUTIONS[stage.number].length + 1 && stage.budget <= 5]).toEqual([stage.name, true, true, true]);
       expect([stage.name, 1 <= stage.stars[0] && stage.stars[0] < stage.stars[1] && stage.stars[1] === stage.budget - SOLUTIONS[stage.number].length]).toEqual([stage.name, true]);
@@ -113,29 +133,27 @@ describe('the trick shots', () => {
     }
   });
 
-  it('are not won by a straight drop from any spot of a coarse grid, or by a throw straight along the top', () => {
+  it('are not won by a straight drop from any x, scanned every 0.05 units and every 0.005 wherever neighbouring drops end differently, or by a throw straight along the top', () => {
     for (const stage of TRICK_SHOTS) {
-      const wins: number[] = [];
-      for (let x = 6; x <= 94; x += 4) if (playThrows(startStage(stage), [[x, 90, 0]]).status === 'won') wins.push(x);
-      expect([stage.name, wins]).toEqual([stage.name, []]);
+      expect([stage.name, dropWins(stage)]).toEqual([stage.name, []]);
       expect([stage.name, playThrows(startStage(stage), [[50, 0, 100]]).status === 'won']).toEqual([stage.name, false]);
     }
-  });
+  }, 60_000);
 
   it('are won by at most one in a hundred attempts of the random dropper and of the simple dropper', () => {
     for (const stage of TRICK_SHOTS) {
       for (const [who, dropper] of [['random', random], ['simple', simple(3)]] as const) {
         let wins = 0;
         for (let k = 0; k < DROPS; k++) if (playDropper(startStage(stage), dropper, 7000 + k * 7919).state.status === 'won') wins += 1;
-        expect([stage.name, who, wins <= DROPS / 100]).toEqual([stage.name, who, true]);
+        expect([stage.name, who, wins < DROPS / 100]).toEqual([stage.name, who, true]);
       }
     }
   }, 30_000);
 
-  it('have a narrow window: 2 to 8% of the grid of directions and speeds wins, and the key throw and its neighbours all win', () => {
+  it(`have a narrow window: 2 to ${MAX_WINDOW * 100}% of the grid of directions and speeds wins, and the key throw and its neighbours all win`, () => {
     for (const stage of TRICK_SHOTS) {
       const { share, neighbours, of } = windowOf(stage);
-      expect([stage.name, share >= 0.02 && share <= 0.08]).toEqual([stage.name, true]);
+      expect([stage.name, share >= 0.02 && share <= MAX_WINDOW]).toEqual([stage.name, true]);
       expect([stage.name, neighbours]).toEqual([stage.name, of]);
     }
   }, 30_000);

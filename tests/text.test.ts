@@ -193,7 +193,7 @@ describe('Tumble words', () => {
   it('label a trick shot button with its state and, once won, its stars', () => {
     expect(trickLabel('Bank', 'won', 3)).toBe('Trick shot Bank, won, 3 stars');
     expect(trickLabel('Bank', 'won', 1)).toBe('Trick shot Bank, won, 1 star');
-    expect(trickLabel('Knock', 'open', undefined)).toBe('Trick shot Knock, open');
+    expect(trickLabel('Needle', 'open', undefined)).toBe('Trick shot Needle, open');
     expect(trickLabel('Lob', 'locked', undefined)).toBe('Trick shot Lob, locked');
   });
 

@@ -1,6 +1,6 @@
 # Tenfold
 
-A number puzzle for phones and desktops, written in TypeScript: swipe tiles together to make ten and clear every number, across 100 levels, a daily, Flow (an endless mode where the board fills up) and Tumble (discs you drop and throw that merge up to ten, in twelve stages, nine trick shots and an endless jar). It installs as an app and plays offline.
+A number puzzle for phones and desktops, written in TypeScript: swipe tiles together to make ten and clear every number, across 100 levels, a daily, Flow (an endless mode where the board fills up) and Tumble (discs you drop and throw that merge up to ten, in twelve stages, six trick shots and an endless jar). It installs as an app and plays offline.
 
 ```sh
 npm ci                # install
