@@ -59,7 +59,7 @@ export const STAGES: readonly Stage[] = [
 ];
 
 const ALL = [1, 1, 1, 1, 1, 1, 1, 1, 1];
-/** Discs 1 to 4 only, for a shot whose goal is a 5: no deal can be the goal or make it from a pair anywhere. */
+/** Discs 1 to 4 only, with a seed whose two discs after the 4 in hand cannot make a 4, so only the held 4 can make the 5. */
 const SMALL = [1, 1, 1, 1];
 
 /**
@@ -69,7 +69,7 @@ const SMALL = [1, 1, 1, 1];
  */
 export const TRICK_SHOTS: readonly Stage[] = [
   {
-    // A slanted shelf roofs the right of the jar over a 4; the 4 in hand has to bank off the left wall and run in under its low end.
+    // A slanted shelf roofs the right of the jar over a 4; the 4 in hand has to bank off the left wall and run in under its high end.
     number: 1,
     name: 'Slope',
     hint: 'Slide up or down to stretch a line, then lift to throw. Keys: A and D turn, W and S set power, Space throws.',
@@ -111,7 +111,7 @@ export const TRICK_SHOTS: readonly Stage[] = [
     stars: [1, 2],
   },
   {
-    // A high roof covers the right of the jar over a 4; thrown from the left corner, flat and fast, the 4 in hand passes under the roof's end, lands on the floor and meets the 4.
+    // A high roof covers the right of the jar over a 4; thrown hard and steep from the left corner, the 4 in hand bounces off the floor just inside the roof's end and drops onto the 4.
     number: 4,
     name: 'Thread',
     goal: { n: 5, count: 1 },
@@ -124,7 +124,7 @@ export const TRICK_SHOTS: readonly Stage[] = [
     stars: [1, 2],
   },
   {
-    // A high roof covers the left of the jar over a 4; thrown from the right corner, flat and fast, the 4 in hand passes under the roof's end, lands on the floor and meets the 4.
+    // A high roof covers the left of the jar over a 4; thrown hard and steep from the right corner, the 4 in hand bounces off the floor just inside the roof's end and drops onto the 4.
     number: 5,
     name: 'Needle',
     goal: { n: 5, count: 1 },
@@ -137,7 +137,7 @@ export const TRICK_SHOTS: readonly Stage[] = [
     stars: [1, 2],
   },
   {
-    // A roof and a low divider shut in a 4 on the left; a plate hangs in the way, and the 4 in hand has to strike it, glance off the divider's top and drop in under the roof.
+    // A roof and a low divider shut in a 4 on the left; a plate hangs in the way, and the 4 in hand has to strike it, rise over the divider and drop in under the roof's end onto the 4.
     number: 6,
     name: 'Deflector',
     goal: { n: 5, count: 1 },
