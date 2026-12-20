@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { RULES } from '../src/engine/rules.ts';
 import { MAX_HINT, STAGES, stageConfig, startStage } from '../src/engine/tumble-stages.ts';
 import { createRng } from '../src/engine/rng.ts';
-import { canDrop, discRadius, discsLeft, dropDisc, ENDLESS, startTumble, stepTumble, type TumbleConfig, type TumbleState, tumbleStars } from '../src/engine/tumble.ts';
+import { canDrop, dealtNumbers, discRadius, discsLeft, dropDisc, ENDLESS, startTumble, stepTumble, type TumbleConfig, type TumbleState, tumbleStars } from '../src/engine/tumble.ts';
 import { play, simple, thrower } from '../scripts/tumble/players.ts';
+import { fewestDrops } from '../scripts/tumble/stars.ts';
 
 const JAR = RULES.tumble;
 /** How many attempts the simple player gets to win a stage before the test calls it unwinnable. */
@@ -82,6 +83,23 @@ describe('the stage table', () => {
 
   it('deals every attempt the same first discs', () => {
     for (const stage of STAGES) expect(startStage(stage)).toEqual(startStage(stage));
+  });
+
+  it('deals the numbers dealtNumbers lists, in order, whatever is done with the discs', () => {
+    const stage = STAGES[0];
+    const listed = dealtNumbers(stage.seed, stageConfig(stage), 10);
+    let state = startStage(stage);
+    const held: number[] = [];
+    for (let i = 0; i < 10; i++) {
+      held.push(state.held);
+      state = dropDisc(state, 10 + ((i * 29) % 80));
+      for (let step = 0; step < 600 && state.status === 'playing' && !canDrop(state); step++) state = stepTumble(state).state;
+    }
+    expect(held).toEqual(listed);
+  });
+
+  it('keeps every three-star threshold within what the deals allow: the discs left after the fewest drops that can make the goal', () => {
+    for (const stage of STAGES) expect([`stage ${stage.number}`, stage.stars[1] <= stage.budget - fewestDrops(stage)]).toEqual([`stage ${stage.number}`, true]);
   });
 
   it('can earn three stars: the thrower does it within twenty tries on the first four stages', () => {

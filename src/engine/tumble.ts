@@ -236,6 +236,18 @@ function draw(rng: number, weights: readonly number[]): { readonly n: number; re
   return { n, rng: drawn.state };
 }
 
+/** The numbers dealt to the first `count` drops of a run of `config` from `seed`, whatever is done with the discs. */
+export function dealtNumbers(seed: number, config: TumbleConfig, count: number): number[] {
+  const numbers: number[] = [];
+  let rng = seed | 0;
+  for (let i = 0; i < count; i++) {
+    const drawn = draw(rng, config.dropWeights);
+    numbers.push(drawn.n);
+    rng = drawn.rng;
+  }
+  return numbers;
+}
+
 /** A run of `config` from `seed`: the same seed and config always deal the same discs in the same order. */
 export function startTumble(seed: number, config: TumbleConfig = ENDLESS): TumbleState {
   const first = draw(seed | 0, config.dropWeights);

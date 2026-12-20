@@ -19,6 +19,7 @@ import { STAGES, stageConfig, TRICK_SHOTS } from '../../src/engine/tumble-stages
 import { startTumble, type TumbleState } from '../../src/engine/tumble.ts';
 import { dropping, type Player, play, random, simple, thrower } from './players.ts';
 import { SOLUTIONS, windowOf } from './shots.ts';
+import { fewestDrops } from './stars.ts';
 
 const DEFAULT_RUNS = 24;
 const DEFAULT_THROWER_RUNS = 8;
@@ -85,6 +86,19 @@ const percent = (hits: number, of: number): string => `${Math.round((hits / of) 
 const median = (values: readonly number[]): number | undefined => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
 const quarter = (values: readonly number[]): number | undefined => [...values].sort((a, b) => a - b)[Math.min(values.length - 1, Math.floor(values.length * 0.75))];
 const cell = (value: number | undefined): string => (value === undefined ? '-' : String(value)).padStart(4);
+/**
+ * The star thresholds the documented rule gives: two at the thrower's median discs left but at least 1, three at its
+ * best quarter or one more than the two-star value where those are equal, neither above the `most` discs the stage's
+ * deals let it leave; null with no win to measure.
+ */
+function ruleStars(left: readonly number[], most: number): readonly [number, number] | null {
+  const mid = median(left);
+  const top = quarter(left);
+  if (mid === undefined || top === undefined) return null;
+  const two = Math.max(1, mid);
+  const three = Math.min(most, top > two ? top : two + 1);
+  return [Math.min(two, three - 1), three];
+}
 
 function runsFrom(text: string | undefined, fallback: number): number {
   const value = text === undefined ? fallback : /^[1-9]\d*$/.test(text) ? Number(text) : 0;
@@ -111,7 +125,7 @@ async function main(): Promise<void> {
     [...answers].filter(([t]) => t.kind === kind && 'player' in t && t.player === player && t.number === number).map(([, answer]) => answer as Result);
 
   console.log(`attempts per stage: ${runs} for the random and simple players, ${throwerRuns} for the thrower`);
-  console.log('stage goal       discs obst | thrower: won used  over   out | simple: won used  over   out | random: won used  over   out | thrower left: median quarter | stars');
+  console.log('stage goal       discs obst | thrower: won used  over   out | simple: won used  over   out | random: won used  over   out | thrower left: median quarter | stars (<- marks stars the rule would set otherwise)');
   for (const stage of STAGES) {
     const cells: string[] = [];
     let left: number[] = [];
@@ -122,8 +136,10 @@ async function main(): Promise<void> {
       if (player === 'thrower') left = won.map((r) => stage.budget - r.drops);
     }
     const goal = `make ${stage.goal.n}${stage.goal.count > 1 ? ` x${stage.goal.count}` : ''}`;
+    const rule = ruleStars(left, stage.budget - fewestDrops(stage));
+    const stars = `${stage.stars[0]}, ${stage.stars[1]}${rule !== null && (rule[0] !== stage.stars[0] || rule[1] !== stage.stars[1]) ? `  <- the rule gives ${rule[0]}, ${rule[1]}` : ''}`;
     console.log(
-      `${String(stage.number).padStart(5)} ${goal.padEnd(10)} ${String(stage.budget).padStart(5)} ${String(stage.obstacles?.length ?? 0).padStart(4)} |         ${cells[0]} |        ${cells[1]} |        ${cells[2]} |                 ${cell(median(left))} ${cell(quarter(left))} | ${stage.stars[0]}, ${stage.stars[1]}`,
+      `${String(stage.number).padStart(5)} ${goal.padEnd(10)} ${String(stage.budget).padStart(5)} ${String(stage.obstacles?.length ?? 0).padStart(4)} |         ${cells[0]} |        ${cells[1]} |        ${cells[2]} |                 ${cell(median(left))} ${cell(quarter(left))} | ${stars}`,
     );
   }
 
