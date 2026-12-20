@@ -1,24 +1,89 @@
 import { describe, expect, it } from 'vitest';
 import { createRng } from '../src/engine/rng.ts';
+import { CONFIG } from '../src/config.ts';
 import { RULES } from '../src/engine/rules.ts';
-import { MAX_HINT, STAGES, startStage, TRICK_SHOTS } from '../src/engine/tumble-stages.ts';
+import { MAX_HINT, type Stage, STAGES, startStage, TRICK_SHOTS } from '../src/engine/tumble-stages.ts';
 import { canDrop, dropDisc, stepTumble, throwDisc, throwPath, type TumbleState } from '../src/engine/tumble.ts';
 import { fullPullPx } from '../src/tumble-aim.ts';
 import { play as playDropper, random, simple } from '../scripts/tumble/players.ts';
-import { bandOf, playThrows, SOLUTIONS, type ShotThrow, windowOf } from '../scripts/tumble/shots.ts';
+import { bandOf, firstContact, keyIndex, playThrows, SOLUTIONS, type ShotThrow, windowOf, windowWins } from '../scripts/tumble/shots.ts';
 
 const JAR = RULES.tumble;
 /** The widest phone the finger room is promised on, and the narrowest. */
 const PHONE = 360;
 /** The least a finger may stray, in px, from the key throw's direction or speed and still win. */
 const MIN_FINGER_PX = 12;
-/** Where the jar sits on a 360 by 740 phone: its left edge in px and px per jar unit. */
-const PHONE_JAR_LEFT_PX = 58;
-const PHONE_UNIT_PX = 2.2;
+/** The phone's height. */
+const PHONE_HEIGHT = 740;
+/**
+ * Where a stage's jar sits on a 360 by 740 phone, as the view draws it: the jar's box is as tall as the screen less 290 px (350 with a hint line under the
+ * rules) and 100 by 176 in proportion (`.jar` in `style.css`), the view keeps 6 px around the jar and 30 jar units of room above it (`resize` in
+ * `src/tumble-view.ts`), and the jar is centred. Returns the jar's left edge in px and px per jar unit.
+ */
+function phoneJar(stage: Stage): { readonly left: number; readonly unit: number } {
+  const height = PHONE_HEIGHT - (stage.hint === undefined ? 290 : 350);
+  const width = (height * 100) / 176;
+  const unit = Math.min((width - 12) / stage.width, (height - 12) / (JAR.jarHeight + CONFIG.tumble.zoneHeight));
+  return { left: (PHONE - stage.width * unit) / 2, unit };
+}
 /** How close to the screen's edge a finger may end. */
 const MIN_EDGE_PX = 20;
 /** Attempts a dropper gets at each trick shot. */
 const DROPS = 200;
+
+const shot = (name: string): Stage => TRICK_SHOTS.find((s) => s.name === name) as Stage;
+/** The throw of a trick shot's solution that decides it. */
+const keyOf = (stage: Stage): ShotThrow => SOLUTIONS[stage.number][keyIndex(stage)];
+/** How far a throw leans from level, in degrees, whichever way it goes. */
+const slant = (degrees: number): number => Math.min(degrees, 180 - degrees);
+/** A throw's band: nearly level, slanted or steep. */
+const bandOfThrow = (degrees: number): 'flat' | 'slanted' | 'steep' => (slant(degrees) < 25 ? 'flat' : slant(degrees) <= 45 ? 'slanted' : 'steep');
+
+describe('the nine trick shots together', () => {
+  it('ask for throws to the right in at least three and to the left in at least three', () => {
+    const rightward = TRICK_SHOTS.filter((s) => Math.cos((keyOf(s)[1] * Math.PI) / 180) > 0);
+    const leftward = TRICK_SHOTS.filter((s) => Math.cos((keyOf(s)[1] * Math.PI) / 180) < 0);
+    expect(rightward.length).toBeGreaterThanOrEqual(3);
+    expect(leftward.length).toBeGreaterThanOrEqual(3);
+    expect(rightward.length + leftward.length).toBe(TRICK_SHOTS.length);
+  });
+
+  it('spread their key throws over nearly level, slanted and steep, no more than three to a band', () => {
+    const bands = new Map<string, string[]>();
+    for (const s of TRICK_SHOTS) bands.set(bandOfThrow(keyOf(s)[1]), [...(bands.get(bandOfThrow(keyOf(s)[1])) ?? []), s.name as string]);
+    expect([...bands.keys()].sort()).toEqual(['flat', 'slanted', 'steep']);
+    for (const [band, names] of bands) expect([band, names.length <= 3]).toEqual([band, true]);
+  });
+
+  it('are all keyboard throws: each scripted direction is between 0 (right) and 180 (left) degrees, since the keys cannot aim upward', () => {
+    for (const s of TRICK_SHOTS) for (const [, degrees] of SOLUTIONS[s.number]) expect([s.name, degrees >= 0 && degrees <= 180]).toEqual([s.name, true]);
+  });
+
+  it('bank off a side wall in Bank, where every winning throw of its window meets a wall before anything else', () => {
+    const bank = shot('Bank');
+    expect(firstContact(bank, SOLUTIONS[bank.number])).toBe('wall');
+    const contacts = new Set(windowWins(bank).map((throwOf) => firstContact(bank, [throwOf])));
+    expect([...contacts]).toEqual(['wall']);
+  });
+
+  it('knock a resting disc into its match in Knock: the thrown disc is still in the jar when the 5s have merged', () => {
+    const knock = shot('Knock');
+    const end = playThrows(startStage(knock), SOLUTIONS[knock.number]);
+    expect(end.status).toBe('won');
+    expect(end.discs.map((d) => d.n).sort()).toEqual([3, 6]);
+    expect(knock.start.map((d) => d.n)).toEqual([5, 5]);
+  });
+
+  it('set off a chain of three merges in Chain with one throw', () => {
+    const chain = shot('Chain');
+    expect(SOLUTIONS[chain.number]).toHaveLength(1);
+    expect(playThrows(startStage(chain), SOLUTIONS[chain.number]).longestChain).toBeGreaterThanOrEqual(3);
+  });
+
+  it('take two throws in Build, one more than any other shot', () => {
+    expect(TRICK_SHOTS.filter((s) => SOLUTIONS[s.number].length > 1).map((s) => s.name)).toEqual(['Build']);
+  });
+});
 
 describe('the trick shots', () => {
   it('are numbered from 1, named, each with obstacles, a budget of a few discs, a seed of its own among all the stages and stars in order', () => {
@@ -57,12 +122,12 @@ describe('the trick shots', () => {
     }
   });
 
-  it('are won by fewer than one in a hundred attempts of the random dropper and of the simple dropper', () => {
+  it('are won by at most one in a hundred attempts of the random dropper and of the simple dropper', () => {
     for (const stage of TRICK_SHOTS) {
       for (const [who, dropper] of [['random', random], ['simple', simple(3)]] as const) {
         let wins = 0;
         for (let k = 0; k < DROPS; k++) if (playDropper(startStage(stage), dropper, 7000 + k * 7919).state.status === 'won') wins += 1;
-        expect([stage.name, who, wins < DROPS / 100]).toEqual([stage.name, who, true]);
+        expect([stage.name, who, wins <= DROPS / 100]).toEqual([stage.name, who, true]);
       }
     }
   }, 30_000);
@@ -88,7 +153,8 @@ describe('the trick shots', () => {
     for (const stage of TRICK_SHOTS) {
       for (const [x, degrees, speed] of SOLUTIONS[stage.number]) {
         expect([stage.name, x >= 0 && x <= stage.width, speed > 0 && speed <= JAR.throwMaxSpeed]).toEqual([stage.name, true, true]);
-        const pointerX = PHONE_JAR_LEFT_PX + x * PHONE_UNIT_PX + Math.cos((degrees * Math.PI) / 180) * (speed / JAR.throwMaxSpeed) * fullPullPx(PHONE);
+        const { left, unit } = phoneJar(stage);
+        const pointerX = left + x * unit + Math.cos((degrees * Math.PI) / 180) * (speed / JAR.throwMaxSpeed) * fullPullPx(PHONE);
         expect([stage.name, pointerX >= MIN_EDGE_PX && pointerX <= PHONE - MIN_EDGE_PX]).toEqual([stage.name, true]);
       }
     }

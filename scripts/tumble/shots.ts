@@ -4,7 +4,7 @@
  * wide the winning window of a throw is. A development script: never imported by `src/`.
  */
 import { RULES } from '../../src/engine/rules.ts';
-import { canDrop, stepTumble, throwDisc, type TumbleState } from '../../src/engine/tumble.ts';
+import { canDrop, nearestOn, stepTumble, throwDisc, type TumbleState } from '../../src/engine/tumble.ts';
 import { type Stage, startStage } from '../../src/engine/tumble-stages.ts';
 
 /** A throw: the x it is let go at, its direction in degrees clockwise from straight right (90 is straight down) and its speed. */
@@ -44,14 +44,14 @@ export const NEIGHBOUR = { degrees: 4, speed: 20 };
 /** The scripted throws that win each trick shot, by its number. */
 export const SOLUTIONS: Readonly<Record<number, readonly ShotThrow[]>> = {
   1: [[74, 135, 280]],
-  2: [[64, 144, 200]],
-  3: [[36, 126, 300]],
+  2: [[24, 24, 200]],
+  3: [[64, 54, 300]],
   4: [[76, 150, 300]],
-  5: [[62, 132, 300]],
+  5: [[16, 22, 220]],
   6: [[92, 147, 300]],
-  7: [[54, 126, 320]],
+  7: [[36, 48, 320]],
   8: [[64, 123, 320]],
-  9: [[76, 138, 240], [68, 126, 300]],
+  9: [[76, 138, 240], [88, 158, 180]],
 };
 
 /** Which throw of a trick shot's solution is its key throw, the one whose window is measured; the last unless named here. */
@@ -59,8 +59,60 @@ export const KEY_THROW: Readonly<Record<number, number | undefined>> = {};
 
 export const keyIndex = (stage: Stage): number => KEY_THROW[stage.number] ?? SOLUTIONS[stage.number].length - 1;
 
+/** What a thrown disc meets first. */
+export type Contact = 'ceiling' | 'disc' | 'floor' | 'none' | 'peg' | 'shelf' | 'wall';
+
+/** Steps a thrown disc is followed for its first contact, and how near a surface counts as touching it. */
+const CONTACT_STEPS = 900;
+const CONTACT_GAP = 0.7;
+
+/** Plays all but the last of `throws`, then lets go of the last and returns the state with the thrown disc's id and number. */
+function released(stage: Stage, throws: readonly ShotThrow[]): { readonly state: TumbleState; readonly id: number; readonly n: number } {
+  let state = playThrows(startStage(stage), throws.slice(0, -1));
+  while (state.status === 'playing' && !canDrop(state)) state = stepTumble(state).state;
+  const [x, degrees, speed] = throws[throws.length - 1];
+  const radians = (degrees * Math.PI) / 180;
+  return { state: throwDisc(state, x, Math.cos(radians) * speed, Math.sin(radians) * speed), id: state.nextId, n: state.held };
+}
+
+/** What the last of `throws` hits first after it is let go: a side wall, the ceiling, a peg, another obstacle, a disc in the jar (a merge counts), the floor, or nothing within `CONTACT_STEPS`. A wall counts only while the disc moves into it, so a disc let go against a wall and thrown away from it has not hit it. */
+export function firstContact(stage: Stage, throws: readonly ShotThrow[]): Contact {
+  let { state, id } = released(stage, throws);
+  for (let i = 0; i <= CONTACT_STEPS && state.status === 'playing'; i++) {
+    if (i > 0) state = stepTumble(state).state;
+    const disc = state.discs.find((d) => d.id === id);
+    if (!disc) return 'disc';
+    if (state.discs.some((d) => d.id !== id && Math.hypot(d.x - disc.x, d.y - disc.y) < d.r + disc.r + CONTACT_GAP)) return 'disc';
+    for (const o of stage.obstacles ?? []) {
+      if (nearestOn(o, disc.x, disc.y).d - disc.r - o.r < CONTACT_GAP) return o.x1 === o.x2 && o.y1 === o.y2 ? 'peg' : 'shelf';
+    }
+    if ((disc.x - disc.r < CONTACT_GAP && disc.vx < 0) || (stage.width - disc.x - disc.r < CONTACT_GAP && disc.vx > 0)) return 'wall';
+    if (disc.y - disc.r < RULES.tumble.ceilingY + CONTACT_GAP && disc.vy < 0) return 'ceiling';
+    if (disc.y + disc.r > RULES.tumble.jarHeight - CONTACT_GAP) return 'floor';
+  }
+  return 'none';
+}
+
+/** The number of the disc the last of `throws` lets go of. */
+export const thrownNumber = (stage: Stage, throws: readonly ShotThrow[]): number => released(stage, throws).n;
+
 /** Whether `throws` win the trick shot. */
 export const wins = (stage: Stage, throws: readonly ShotThrow[]): boolean => playThrows(startStage(stage), throws).status === 'won';
+
+/** Whether the trick shot is won with its key throw let go from its own x in direction `degrees` at `speed`, the other throws as scripted. */
+export function keyWins(stage: Stage, degrees: number, speed: number): boolean {
+  const solution = SOLUTIONS[stage.number];
+  const key = keyIndex(stage);
+  return wins(stage, solution.map((t, i): ShotThrow => (i === key ? [t[0], degrees, speed] : t)));
+}
+
+/** The throws of the window grid, let go from the key throw's own x with the other throws as scripted, that win. */
+export function windowWins(stage: Stage): readonly ShotThrow[] {
+  const [x] = SOLUTIONS[stage.number][keyIndex(stage)];
+  const found: ShotThrow[] = [];
+  for (const d of WINDOW_GRID.degrees) for (const s of WINDOW_GRID.speeds) if (keyWins(stage, d, s)) found.push([x, d, s]);
+  return found;
+}
 
 /**
  * The winning window of a trick shot's key throw: with the other throws of the solution as scripted, the share
@@ -68,15 +120,10 @@ export const wins = (stage: Stage, throws: readonly ShotThrow[]): boolean => pla
  * neighbours (the throw itself and one `NEIGHBOUR` step either way in direction and in speed) win.
  */
 export function windowOf(stage: Stage): { readonly share: number; readonly neighbours: number; readonly of: number } {
-  const solution = SOLUTIONS[stage.number];
-  const key = keyIndex(stage);
-  const [x, degrees, speed] = solution[key];
-  const win = (d: number, s: number): boolean => wins(stage, solution.map((t, i): ShotThrow => (i === key ? [x, d, s] : t)));
-  let hits = 0;
-  for (const d of WINDOW_GRID.degrees) for (const s of WINDOW_GRID.speeds) if (win(d, s)) hits += 1;
+  const [, degrees, speed] = SOLUTIONS[stage.number][keyIndex(stage)];
   let neighbours = 0;
-  for (const dd of [-NEIGHBOUR.degrees, 0, NEIGHBOUR.degrees]) for (const ds of [-NEIGHBOUR.speed, 0, NEIGHBOUR.speed]) if (win(degrees + dd, speed + ds)) neighbours += 1;
-  return { share: hits / (WINDOW_GRID.degrees.length * WINDOW_GRID.speeds.length), neighbours, of: 9 };
+  for (const dd of [-NEIGHBOUR.degrees, 0, NEIGHBOUR.degrees]) for (const ds of [-NEIGHBOUR.speed, 0, NEIGHBOUR.speed]) if (keyWins(stage, degrees + dd, speed + ds)) neighbours += 1;
+  return { share: windowWins(stage).length / (WINDOW_GRID.degrees.length * WINDOW_GRID.speeds.length), neighbours, of: 9 };
 }
 
 /**
@@ -84,10 +131,8 @@ export function windowOf(stage: Stage): { readonly share: number; readonly neigh
  * units, down then up, and the same as a finger's travel in px on a screen where a full pull is `fullPullPx`.
  */
 export function bandOf(stage: Stage, fullPullPx: number): { readonly degrees: readonly [number, number]; readonly speed: readonly [number, number]; readonly fingerDegrees: number; readonly fingerSpeed: number } {
-  const solution = SOLUTIONS[stage.number];
-  const key = keyIndex(stage);
-  const [x, degrees, speed] = solution[key];
-  const win = (d: number, s: number): boolean => s >= 1 && wins(stage, solution.map((t, i): ShotThrow => (i === key ? [x, d, s] : t)));
+  const [, degrees, speed] = SOLUTIONS[stage.number][keyIndex(stage)];
+  const win = (d: number, s: number): boolean => s >= 1 && keyWins(stage, d, s);
   const reach = (at: (offset: number) => boolean, step: number, max: number): number => {
     let n = 0;
     while (n < max && at((n + 1) * step)) n += 1;

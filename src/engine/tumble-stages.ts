@@ -53,9 +53,9 @@ export const STAGES: readonly Stage[] = [
   { number: 7, goal: { n: 9, count: 1 }, budget: 20, width: FULL, start: [{ n: 6, x: 14 }, { n: 4, x: 34 }, { n: 3, x: 24 }, { n: 7, x: 66 }, { n: 5, x: 88 }, { n: 3, x: 77 }], obstacles: [shelf(50, 110, 50, 150)], weights: [0, 0, 1, 2, 3, 2, 1], seed: 1702, stars: [2, 3] },
   { number: 8, goal: { n: 10, count: 1 }, budget: 21, width: FULL, start: [], obstacles: [shelf(0, 70, 48, 96)], weights: [0, 0, 1, 2, 3, 3, 2, 1], seed: 1800, stars: [4, 5] },
   { number: 9, goal: { n: 10, count: 1 }, budget: 36, width: FULL, start: [], obstacles: [shelf(48, 104, 102, 104)], weights: [1, 2, 3, 4, 4, 3, 2, 1], seed: 1900, stars: [12, 21] },
-  { number: 10, goal: { n: 10, count: 2 }, budget: 33, width: 88, start: [], obstacles: [shelf(40, 100, 88, 100), peg(20, 112, 4)], weights: [0, 0, 1, 2, 3, 3, 2, 1], seed: 2000, stars: [1, 3] },
-  { number: 11, goal: { n: 10, count: 2 }, budget: 40, width: 80, start: [], obstacles: [shelf(38, 100, 80, 100)], weights: [0, 0, 1, 2, 3, 3, 2, 1], seed: 2100, stars: [4, 8] },
-  { number: 12, goal: { n: 10, count: 3 }, budget: 64, width: FULL, start: [], obstacles: [shelf(60, 100, 102, 100), shelf(40, 112, 40, 150)], weights: [0, 0, 1, 2, 3, 3, 2, 1], seed: 2201, stars: [1, 5] },
+  { number: 10, goal: { n: 10, count: 2 }, budget: 34, width: 88, start: [], obstacles: [shelf(40, 100, 88, 100), peg(20, 112, 4)], weights: [0, 0, 1, 2, 3, 3, 2, 1], seed: 2000, stars: [1, 2] },
+  { number: 11, goal: { n: 10, count: 2 }, budget: 44, width: 80, start: [], obstacles: [shelf(38, 100, 80, 100)], weights: [0, 0, 1, 2, 3, 3, 2, 1], seed: 2100, stars: [7, 12] },
+  { number: 12, goal: { n: 10, count: 3 }, budget: 66, width: FULL, start: [], obstacles: [shelf(60, 100, 102, 100), shelf(40, 112, 40, 150)], weights: [0, 0, 1, 2, 3, 3, 2, 1], seed: 2201, stars: [2, 5] },
 ];
 
 const ALL = [1, 1, 1, 1, 1, 1, 1, 1, 1];
@@ -81,31 +81,31 @@ export const TRICK_SHOTS: readonly Stage[] = [
     stars: [1, 2],
   },
   {
-    // A slanted roof and a tray beside the 3 that sits under it; the 3 in hand has to land on the tray and roll to it.
+    // A slanted roof and a tray beside the 3 that sits under it, on the left; the 3 in hand has to skim in off the right wall and land on the tray.
     number: 2,
     name: 'Tray',
-    hint: 'The dotted line shows the throw up to where it first lands. A longer line throws harder.',
+    hint: 'The dotted line shows the start of the throw, to just past its first bounce. A longer line throws harder.',
     goal: { n: 4, count: 1 },
     budget: 3,
     width: FULL,
-    start: [{ n: 3, x: 71, y: 142.5 }],
-    obstacles: [shelf(48, 84, 102, 98), shelf(0, 113, 52, 113)],
+    start: [{ n: 3, x: 29, y: 142.5 }],
+    obstacles: [shelf(52, 84, -2, 98), shelf(100, 113, 48, 113)],
     weights: ALL,
-    seed: 1012,
+    seed: 3397,
     stars: [1, 2],
   },
   {
-    // A shelf roofs the right half of the jar over a 5; the 5 in hand has to get under it, off the left wall.
+    // A shelf roofs the left half of the jar over a 5; the 5 in hand has to get under it, off the right wall.
     number: 3,
     name: 'Bank',
-    hint: 'A disc bounces off the walls: aim at the left wall to come back in under the shelf.',
+    hint: 'A disc bounces off the walls: aim at the right wall to come back in under the shelf.',
     goal: { n: 6, count: 1 },
     budget: 3,
     width: FULL,
-    start: [{ n: 5, x: 86, y: 140.6 }],
-    obstacles: [shelf(46, 104, 102, 104)],
+    start: [{ n: 5, x: 14, y: 140.6 }],
+    obstacles: [shelf(54, 104, -2, 104)],
     weights: [0, 1, 1, 0, 1],
-    seed: 1336,
+    seed: 4012,
     stars: [1, 2],
   },
   {
@@ -122,14 +122,14 @@ export const TRICK_SHOTS: readonly Stage[] = [
     stars: [1, 2],
   },
   {
-    // A 5 sits behind a divider and a tray under a roof; the 5 in hand has to drop in over the divider.
+    // A 5 sits behind a divider and a tray under a roof, on the left; the 5 in hand has to skim in over the divider.
     number: 5,
     name: 'Stub',
     goal: { n: 6, count: 1 },
     budget: 3,
     width: FULL,
-    start: [{ n: 5, x: 66, y: 140.6 }],
-    obstacles: [shelf(36, 82, 102, 82), shelf(43, 117, 43, 150), shelf(0, 121, 40, 121)],
+    start: [{ n: 5, x: 34, y: 140.6 }],
+    obstacles: [shelf(64, 82, -2, 82), shelf(57, 117, 57, 150), shelf(100, 121, 60, 121)],
     weights: ALL,
     seed: 2492,
     stars: [1, 2],
@@ -148,14 +148,14 @@ export const TRICK_SHOTS: readonly Stage[] = [
     stars: [1, 2],
   },
   {
-    // A slanted roof with a peg hung on it over a 4; the 4 in hand has to slip past the peg and under the roof.
+    // A slanted roof with a peg hung on it over a 4, on the left; the 4 in hand has to slip past the peg and under the roof.
     number: 7,
     name: 'Dodge',
     goal: { n: 5, count: 1 },
     budget: 3,
     width: FULL,
-    start: [{ n: 4, x: 87, y: 141.6 }],
-    obstacles: [shelf(35, 91, 102, 65), peg(28, 73, 4)],
+    start: [{ n: 4, x: 13, y: 141.6 }],
+    obstacles: [shelf(65, 91, -2, 65), peg(72, 73, 4)],
     weights: ALL,
     seed: 1244,
     stars: [1, 2],

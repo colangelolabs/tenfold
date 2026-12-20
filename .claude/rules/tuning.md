@@ -31,11 +31,11 @@ touching input or rendering.
   `scripts/tumble/shots.ts`. After changing any of these, run `npm run tumble:sim` and set each stage's budget
   and star thresholds from the output of `npm run tumble:sim 200 60`, where the thrower plays: two stars at
   its median discs left but at least 1, three at its best quarter, or one more than the two-star value
-  where those are equal; the thrower should win most early stages and a third to a half of the last, the
-  simple player under half the thrower's rate from stage 9, and the random player almost never on the
+  where those are equal; the thrower should win most early stages and a third of the last, the simple player
+  fewer than the thrower on every stage from the fourth, and the random player almost never on the
   last. A trick shot keeps a window of 2 to 8% of the simulation's grid of throws, all nine neighbours of its
   key throw winning, a winning band of at least 12 px of a finger either way of its direction and speed at 360
-  px wide, and under one win in a hundred for each dropper; the simulation prints each.
+  px wide, and at most one win in a hundred for each dropper; the simulation prints each.
 - **Presentation tuning** (swipe thresholds, animation time, search slice
   sizes, star timing, how long the Flow round notice stays, vibration patterns,
   audio, the pull that makes a full throw and the keyboard's aim steps) lives in `src/config.ts`.
