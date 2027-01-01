@@ -16,8 +16,8 @@
     "tumble:sim": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/tumble/simulate.ts"
   },
   "devDependencies": {
-    "typescript": "7.0.2",
-    "vite": "8.4.1",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
     "vitest": "5.1.2"
   }
 }
